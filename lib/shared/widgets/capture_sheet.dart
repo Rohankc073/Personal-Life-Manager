@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/ai/intent_fallback.dart';
 import '../../core/ai/intent_router.dart';
-import '../../core/money/money.dart';
-import '../../features/ledger_khata/data/ledger_repository.dart';
+import 'capture_controller.dart';
 
-/// Stand-in for voice capture until ASR is wired: type the sentence, see the
-/// parsed intent, confirm before anything is saved.
+/// Type a sentence, review/edit the fields, then save. All capture state lives
+/// in Riverpod so double taps cannot record the same entry twice.
 class CaptureSheet extends ConsumerStatefulWidget {
   const CaptureSheet({super.key});
 
@@ -16,67 +14,47 @@ class CaptureSheet extends ConsumerStatefulWidget {
 }
 
 class _CaptureSheetState extends ConsumerState<CaptureSheet> {
-  final _controller = TextEditingController();
-  ParsedIntent? _parsed;
-  EntryType? _type;
-  bool _aiBusy = false;
-  double? _downloadProgress;
+  final _input = TextEditingController();
+  final _contact = TextEditingController();
+  final _amount = TextEditingController();
+  final _note = TextEditingController();
 
   @override
   void dispose() {
-    _controller.dispose();
+    _input.dispose();
+    _contact.dispose();
+    _amount.dispose();
+    _note.dispose();
     super.dispose();
   }
 
-  Future<void> _save() async {
-    final parsed = _parsed!;
-    await ref
-        .read(ledgerRepositoryProvider)
-        .add(
-          contactName:
-              parsed.contactName ??
-              (_type == EntryType.expense ? 'General' : 'Unknown'),
-          type: _type!,
-          amountPaise: parsed.amountPaise!,
-          note: _controller.text.trim(),
-        );
-    if (mounted) Navigator.of(context).pop();
+  void _sync(TextEditingController controller, String value) {
+    if (controller.text == value) return;
+    controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
   }
 
-  Future<void> _askAi() async {
-    final text = _controller.text.trim();
-    if (text.isEmpty || _aiBusy) return;
-    setState(() {
-      _aiBusy = true;
-      _downloadProgress = null;
-    });
-    final fallback = ref.read(qwenIntentFallbackProvider);
-    fallback.onDownloadProgress = (value) {
-      if (mounted) setState(() => _downloadProgress = value);
-    };
-    final parser = SmartIntentParser(
-      fallback: fallback,
-      timeout: const Duration(minutes: 10),
-    );
-    final result = await parser.parse(text, forceFallback: true);
-    if (!mounted) return;
-    setState(() {
-      _parsed = result;
-      _type = result.entryType;
-      _aiBusy = false;
-      _downloadProgress = null;
-    });
+  Future<void> _save() async {
+    final saved = await ref.read(captureControllerProvider.notifier).save();
+    if (saved && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final parsed = _parsed;
-    final canSave =
-        parsed?.intent == IntentType.ledger &&
-        parsed?.amountPaise != null &&
-        _type != null;
+    final state = ref.watch(captureControllerProvider);
+    final notifier = ref.read(captureControllerProvider.notifier);
 
-    return Padding(
+    ref.listen<CaptureState>(captureControllerProvider, (_, next) {
+      _sync(_contact, next.contactName);
+      _sync(_amount, next.amountText);
+      _sync(_note, next.note);
+    });
+
+    final canUseAi = state.inputText.trim().isNotEmpty && !state.isBusy;
+
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         16,
         16,
@@ -88,63 +66,142 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
-            controller: _controller,
+            controller: _input,
             autofocus: true,
+            enabled: !state.isBusy,
             decoration: const InputDecoration(
               hintText: 'Try: Ramesh ko 1500 diye',
             ),
-            onChanged: (text) => setState(() {
-              _parsed = text.trim().isEmpty ? null : IntentRouter.parse(text);
-              _type = _parsed?.entryType;
-            }),
+            onChanged: notifier.onInputChanged,
           ),
-          if (parsed != null) ...[
+          if (state.intent != null) ...[
             const SizedBox(height: 12),
-            Text('Intent: ${parsed.intent.name}'),
-            if (parsed.amountPaise != null)
-              Text('Amount: ${formatPaise(parsed.amountPaise!)}'),
-            if (parsed.contactName != null) Text('Name: ${parsed.contactName}'),
-            if (parsed.intent == IntentType.ledger)
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final type in EntryType.values)
-                    ChoiceChip(
-                      label: Text(type.name),
-                      selected: _type == type,
-                      onSelected: (_) => setState(() => _type = type),
-                    ),
-                ],
+            Text('Intent: ${state.intent!.name}'),
+          ],
+          if (state.intent == IntentType.ledger) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: _contact,
+              enabled: !state.isBusy,
+              decoration: const InputDecoration(
+                labelText: 'Person / shop',
+                hintText: 'Ramesh or General',
               ),
-            if (parsed.needsHelp || parsed.intent != IntentType.ledger)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: OutlinedButton.icon(
-                  onPressed: _aiBusy ? null : _askAi,
-                  icon: _aiBusy
+              onChanged: notifier.updateContactName,
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _amount,
+              enabled: !state.isBusy,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: 'Amount (₹)',
+                hintText: '1500 or 1500.50',
+                errorText: state.amountInvalid
+                    ? 'Enter an amount like 500 or 1500.50'
+                    : null,
+              ),
+              onChanged: notifier.updateAmountText,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final type in EntryType.values)
+                  ChoiceChip(
+                    label: Text(type.name),
+                    selected: state.entryType == type,
+                    onSelected: state.isBusy
+                        ? null
+                        : (_) => notifier.setEntryType(type),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _note,
+              enabled: !state.isBusy,
+              decoration: const InputDecoration(labelText: 'Note (optional)'),
+              onChanged: notifier.updateNote,
+            ),
+          ],
+          if (state.error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              state.error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+          if (state.inputText.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: canUseAi ? notifier.askAi : null,
+                  icon: state.isAskingAi
                       ? const SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.smart_toy_outlined),
-                  label: Text(
-                    _aiBusy
-                        ? (_downloadProgress != null
-                              ? 'Downloading model ${(_downloadProgress! * 100).round()}%'
-                              : 'Qwen soch raha hai...')
-                        : 'Ask Qwen AI (offline)',
-                  ),
+                  label: Text(_aiLabel(state)),
                 ),
-              ),
+                if (state.isDownloading)
+                  TextButton(
+                    onPressed: notifier.cancelDownload,
+                    child: const Text('Cancel download'),
+                  ),
+              ],
+            ),
           ],
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: canSave ? _save : null,
-            child: const Text('Save to ledger'),
+            onPressed: state.canSave ? _save : null,
+            child: state.isSaving
+                ? const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      SizedBox(width: 8),
+                      Text('Saving...'),
+                    ],
+                  )
+                : const Text('Save to ledger'),
           ),
         ],
       ),
     );
+  }
+
+  static String _aiLabel(CaptureState state) {
+    if (!state.isAskingAi) return 'Ask Qwen AI (offline)';
+    if (state.isDownloading) {
+      final pct = state.downloadProgress == null
+          ? ''
+          : ' ${(state.downloadProgress! * 100).round()}%';
+      final total = state.downloadTotalBytes;
+      final bytes = total != null
+          ? ' (${_mb(state.downloadReceivedBytes)} / ${_mb(total)})'
+          : (state.downloadReceivedBytes > 0
+                ? ' (${_mb(state.downloadReceivedBytes)})'
+                : '');
+      return 'Downloading model$pct$bytes';
+    }
+    return 'Qwen soch raha hai...';
+  }
+
+  static String _mb(int bytes) {
+    final value = bytes / (1024 * 1024);
+    return '${value.toStringAsFixed(value >= 100 ? 0 : 1)} MB';
   }
 }

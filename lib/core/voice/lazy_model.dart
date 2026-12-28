@@ -34,6 +34,12 @@ class LazyModel<T> {
     _timer?.cancel();
     final model = _model;
     _model = null;
-    if (model != null) await unload(await model);
+    if (model != null) {
+      try {
+        await unload(await model);
+      } catch (_) {
+        // A failed or cancelled load has nothing to unload.
+      }
+    }
   }
 }

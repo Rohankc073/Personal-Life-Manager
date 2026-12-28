@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:llamadart/llamadart.dart';
@@ -8,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../voice/lazy_model.dart';
 import 'intent_router.dart';
+import 'model_config.dart';
 
 /// Implement this to plug in a cloud or on-device model later.
 /// Return null when the model cannot help. A cloud implementation must
@@ -48,6 +50,17 @@ class SmartIntentParser {
     }
     if (ai == null) return rules;
     if (ai.intent != IntentType.ledger) return rules;
+
+    if (forceFallback) {
+      // The user asked for AI help, so let the model correct local mistakes.
+      return ParsedIntent(
+        ai.intent,
+        amountPaise: ai.amountPaise ?? rules.amountPaise,
+        contactName: ai.contactName ?? rules.contactName,
+        entryType: ai.entryType ?? rules.entryType,
+      );
+    }
+
     if (rules.intent != IntentType.ledger) return ai;
 
     // Values the rules found always win over the model's.
@@ -60,21 +73,23 @@ class SmartIntentParser {
   }
 }
 
-/// On-device intent fallback backed by Qwen3-4B-Hindi-Instruct-v2 (GGUF).
+/// On-device intent fallback backed by a GGUF model through llama.cpp.
 ///
-/// The model is loaded lazily, kept for a short idle time and then freed so
-/// the speech model and the LLM do not stay in RAM together.
+/// The default is Qwen3 1.7B Q4_K_M (~1.1 GB), which fits 6 GB phones much
+/// better than the 4B Hindi model. The model is loaded lazily, kept for a
+/// short idle time, and freed when the capture sheet closes.
 class QwenIntentFallback implements IntentFallback {
-  QwenIntentFallback({this.localModelPath, this.useGpu = false}) {
+  QwenIntentFallback({
+    this.localModelPath,
+    this.useGpu = false,
+    this.config = defaultLocalModel,
+  }) {
     _model = LazyModel<LlamaEngine>(
       load: _load,
       unload: (engine) => engine.dispose(),
-      idle: const Duration(minutes: 2),
+      idle: const Duration(seconds: 20),
     );
   }
-
-  static const repoId = 'pankajpandey-dev/Qwen3-4B-Hindi-Instruct-v2-GGUF';
-  static const modelFile = 'Qwen3-4B-Hindi-v2.Q4_K_M.gguf';
 
   /// Optional local file path. If null, the app checks the app's external
   /// files folder first, then downloads from Hugging Face on first use.
@@ -83,12 +98,30 @@ class QwenIntentFallback implements IntentFallback {
   /// CPU is the safest default on Android. Set true to try the phone GPU.
   final bool useGpu;
 
+  /// Model repository and file. See `model_config.dart` to switch models.
+  final LocalModelConfig config;
+
   late final LazyModel<LlamaEngine> _model;
+  ModelDownloadCancelToken? _cancelToken;
 
-  /// Reports download progress from 0.0 to 1.0 while the model is fetched.
-  void Function(double progress)? onDownloadProgress;
+  /// Reports download fraction, received bytes and optional total bytes.
+  void Function(double fraction, int receivedBytes, int? totalBytes)?
+  onDownloadProgress;
 
-  Future<void> dispose() => _model.dispose();
+  Future<void> dispose() => release();
+
+  /// Frees the engine and stops any download in progress.
+  Future<void> release() async {
+    _cancelToken?.cancel();
+    _cancelToken = null;
+    await _model.dispose();
+  }
+
+  /// Cancels only the model download. A partial file stays on disk, so the
+  /// next attempt resumes with HTTP Range instead of starting from zero.
+  void cancelDownload() {
+    _cancelToken?.cancel();
+  }
 
   static const _systemPrompt = '''
 You are an offline intent parser for a personal money ledger app for Hindi,
@@ -124,39 +157,81 @@ Rules:
     'additionalProperties': false,
   };
 
-  Future<ModelSource> _source() async {
+  Future<({ModelSource source, ModelLoadOptions? download})> _resolve(
+    ModelDownloadCancelToken token,
+  ) async {
     final explicit = localModelPath;
     if (explicit != null && File(explicit).existsSync()) {
-      return ModelSource.path(explicit);
+      return (source: ModelSource.path(explicit), download: null);
     }
-    // Lets you push the model to the phone without a download:
-    // adb push Qwen3-4B-Hindi-v2.Q4_K_M.gguf \
-    //   /sdcard/Android/data/com.anmolkhatiwada.personal_life_manager/files/models/
+
+    Directory? external;
     try {
-      final external = await getExternalStorageDirectory();
-      if (external != null) {
-        final file = File(p.join(external.path, 'models', modelFile));
-        if (await file.exists()) return ModelSource.path(file.path);
-      }
+      external = await getExternalStorageDirectory();
     } catch (_) {
-      // Not on Android, or the folder is unavailable. Use the cache/HF.
+      // Not on Android, or the folder is unavailable.
     }
-    return ModelSource.huggingFace(repoId: repoId, filePath: modelFile);
+
+    if (external != null) {
+      // Lets you push the model to the phone without a download:
+      // adb push Qwen3-1.7B-Q4_K_M.gguf \
+      //   /sdcard/Android/data/com.anmolkhatiwada.personal_life_manager/files/models/
+      final manual = File(p.join(external.path, 'models', config.modelFile));
+      if (await manual.exists()) {
+        return (source: ModelSource.path(manual.path), download: null);
+      }
+    }
+
+    final root = external ?? await getApplicationSupportDirectory();
+    return (
+      source: ModelSource.huggingFace(
+        repoId: config.repoId,
+        filePath: config.modelFile,
+      ),
+      download: ModelLoadOptions(
+        cacheDirectory: p.join(root.path, 'models', 'llamadart'),
+        resume: true,
+        maxRetries: 5,
+        cancelToken: token,
+      ),
+    );
   }
 
   Future<LlamaEngine> _load() async {
-    final source = await _source();
-    return LlamaEngine.load(
-      LlamaModel(source),
-      params: ModelParams(
-        contextSize: 2048,
-        device: useGpu ? ComputeDevice.gpu : ComputeDevice.cpu,
-        gpuLayers: useGpu ? -1 : 0,
-      ),
-      onProgress: (progress) {
-        onDownloadProgress?.call(progress.fraction ?? 0);
-      },
-    );
+    final token = ModelDownloadCancelToken();
+    _cancelToken = token;
+    try {
+      final resolved = await _resolve(token);
+      final threads = math.min(4, math.max(1, Platform.numberOfProcessors));
+
+      final engine = await LlamaEngine.load(
+        LlamaModel(resolved.source),
+        params: ModelParams(
+          // A short prompt and a small JSON reply need little context. Smaller
+          // context and batch sizes reduce RAM and speed up prompt processing.
+          contextSize: 1024,
+          batchSize: 256,
+          numberOfThreads: threads,
+          numberOfThreadsBatch: threads,
+          device: useGpu ? ComputeDevice.gpu : ComputeDevice.cpu,
+          gpuLayers: useGpu ? -1 : 0,
+          // mmap lets Android reclaim model pages when memory is tight.
+          useMmap: true,
+          useMlock: false,
+        ),
+        download: resolved.download ?? ModelLoadOptions.defaults,
+        onProgress: (progress) {
+          onDownloadProgress?.call(
+            progress.fraction ?? 0,
+            progress.receivedBytes,
+            progress.totalBytes,
+          );
+        },
+      );
+      return engine;
+    } finally {
+      if (identical(_cancelToken, token)) _cancelToken = null;
+    }
   }
 
   @override
@@ -170,7 +245,8 @@ Rules:
         LlamaChatMessage.fromText(role: LlamaChatRole.user, text: input),
       ];
       const params = GenerationParams(
-        maxTokens: 160,
+        // The JSON reply is short. Fewer max tokens stops slow runaway text.
+        maxTokens: 96,
         temp: 0,
         topK: 1,
         topP: 1,
@@ -224,7 +300,8 @@ Rules:
 
     final rawAmount = json['amount_paise'];
     final amount = rawAmount is num ? rawAmount.toInt() : int.tryParse('$rawAmount');
-    final contact = (json['contact_name'] as String?)?.trim();
+    final rawContact = json['contact_name'];
+    final contact = rawContact is String ? rawContact.trim() : null;
     final type = switch (json['entry_type']) {
       'lena' => EntryType.lena,
       'dena' => EntryType.dena,
