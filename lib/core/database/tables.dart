@@ -34,9 +34,19 @@ class TasksReminders extends Table with SyncColumns {
   IntColumn get alarmId => integer().nullable()();
 }
 
+@DataClassName('Contact')
+@TableIndex(name: 'idx_contacts_normalized_name', columns: {#normalizedName})
+class Contacts extends Table with SyncColumns {
+  TextColumn get name => text()();
+  TextColumn get normalizedName => text()();
+  TextColumn get phone => text().nullable()();
+}
+
 @DataClassName('LedgerEntry')
+@TableIndex(name: 'idx_ledger_contact', columns: {#contactId})
 class LedgerEntries extends Table with SyncColumns {
   TextColumn get contactName => text()();
+  TextColumn get contactId => text().nullable()();
   TextColumn get phone => text().nullable()();
   TextColumn get entryType => text()(); // lena | dena | expense
   IntColumn get amount => integer()(); // paise

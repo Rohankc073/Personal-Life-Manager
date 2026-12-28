@@ -30,7 +30,9 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
     await ref
         .read(ledgerRepositoryProvider)
         .add(
-          contactName: parsed.contactName ?? 'Unknown',
+          contactName:
+              parsed.contactName ??
+              (_type == EntryType.expense ? 'General' : 'Unknown'),
           type: _type!,
           amountPaise: parsed.amountPaise!,
           note: _controller.text.trim(),
