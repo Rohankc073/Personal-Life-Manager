@@ -7,7 +7,9 @@ import 'package:llamadart/llamadart.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../features/reminders/domain/reminder_parser.dart';
 import '../voice/lazy_model.dart';
+import 'intent_prompts.dart';
 import 'intent_router.dart';
 import 'model_compatibility.dart';
 import 'model_config.dart';
@@ -122,92 +124,6 @@ class QwenIntentFallback implements IntentFallback {
     await _model.dispose();
   }
 
-  static const _systemPrompt = '''
-You are a strict financial transaction parser for a personal khata ledger app.
-Understand only Hindi, Hinglish and English. The user may mix languages and
-scripts in one sentence.
-Return ONLY one valid JSON object. No markdown. No explanation. Do not think
-step by step.
-
-Direction:
-- LENA: someone owes the user money; the user should receive money.
-- DENA: the user owes someone money; the user should pay money.
-- NONE: expense or income with no person debt.
-- UNCLEAR: direction is ambiguous.
-
-Transaction type:
-- LOAN_GIVEN: user gave or lent money to a person. Direction LENA.
-- LOAN_RECEIVED: user took or borrowed money from a person, or holds that
-  person's money. Direction DENA.
-- REPAYMENT_RECEIVED: a person returned or paid back money to the user.
-  Direction LENA.
-- REPAYMENT_PAID: user returned or paid back money to a person. Direction DENA.
-- EXPENSE: user spent money on goods or services. Direction NONE.
-- INCOME: user received salary, gift or other income, not a loan or repayment.
-  Direction NONE.
-- UNCLEAR: not a clear financial transaction, or ambiguous.
-
-Rules:
-1. Decide who owes whom from the words: maine/mene/ne, ko, se/from,
-   diya/liya, wapas/lauta, udhaar/loan.
-2. Do not classify only by money entering or leaving the wallet.
-3. Distinguish loans, repayments, expenses and income.
-4. Never invent a person or amount. Use null if missing.
-5. amount is in rupees as a number (for example 500 or 12.5), not paise.
-   Convert word amounts: sau=100, do sau=200, hazaar=1000, lakh=100000.
-6. person is the other person's or shop's name only. Use null for I, me,
-   mujhe, mere, or when no person is named.
-7. If direction or type is ambiguous, use UNCLEAR and confidence below 0.5.
-8. Do not explain your reasoning.
-
-Examples:
-"Sagar ne 50 rupaya wapas kardiya" -> {"person":"Sagar","amount":50,"direction":"LENA","transaction_type":"REPAYMENT_RECEIVED","confidence":0.95}
-"Bikas ke 100 rupaya mere paas hain" -> {"person":"Bikas","amount":100,"direction":"DENA","transaction_type":"LOAN_RECEIVED","confidence":0.9}
-"Maine Rahul ko 500 diye" -> {"person":"Rahul","amount":500,"direction":"LENA","transaction_type":"LOAN_GIVEN","confidence":0.95}
-"Maine Amit se 200 liye" -> {"person":"Amit","amount":200,"direction":"DENA","transaction_type":"LOAN_RECEIVED","confidence":0.95}
-"Maine Ramesh ko 500 wapas diya" -> {"person":"Ramesh","amount":500,"direction":"DENA","transaction_type":"REPAYMENT_PAID","confidence":0.95}
-"Ramesh ne mujhe 500 diye" -> {"person":"Ramesh","amount":500,"direction":"DENA","transaction_type":"LOAN_RECEIVED","confidence":0.9}
-"Chai 20" -> {"person":null,"amount":20,"direction":"NONE","transaction_type":"EXPENSE","confidence":0.95}
-"Salary 20000 mili" -> {"person":null,"amount":20000,"direction":"NONE","transaction_type":"INCOME","confidence":0.9}
-''';
-
-  static const _schema = <String, dynamic>{
-    'type': 'object',
-    'properties': {
-      'person': {
-        'type': ['string', 'null'],
-      },
-      'amount': {
-        'type': ['number', 'null'],
-      },
-      'direction': {
-        'type': 'string',
-        'enum': ['LENA', 'DENA', 'NONE', 'UNCLEAR'],
-      },
-      'transaction_type': {
-        'type': 'string',
-        'enum': [
-          'LOAN_GIVEN',
-          'LOAN_RECEIVED',
-          'REPAYMENT_RECEIVED',
-          'REPAYMENT_PAID',
-          'EXPENSE',
-          'INCOME',
-          'UNCLEAR',
-        ],
-      },
-      'confidence': {'type': 'number'},
-    },
-    'required': [
-      'person',
-      'amount',
-      'direction',
-      'transaction_type',
-      'confidence',
-    ],
-    'additionalProperties': false,
-  };
-
   Future<String> _resolveLocalPath() async {
     final explicit = localModelPath;
     if (explicit != null) {
@@ -283,18 +199,65 @@ Examples:
   }
 
   @override
-  Future<ParsedIntent?> parse(String input) {
+  Future<ParsedIntent?> parse(String input) async {
+    final json = await generateJson(IntentType.ledger, input);
+    return parseJson(json);
+  }
+
+  /// Asks Qwen to fill missing reminder/alarm fields using [IntentPrompts.reminder].
+  Future<ReminderDraft?> parseReminder(String input, {DateTime? now}) async {
+    final json = await generateJson(IntentType.reminder, input);
+    return parseReminderJson(json, now: now);
+  }
+
+  /// Maps the strict reminder JSON from Qwen to a [ReminderDraft].
+  static ReminderDraft? parseReminderJson(
+    Map<String, dynamic>? json, {
+    DateTime? now,
+  }) {
+    if (json == null) return null;
+    final rawTitle = json['title'];
+    var title = rawTitle is String ? rawTitle.trim() : '';
+    if (title.toLowerCase() == 'null') title = '';
+
+    final rawRepeat = json['repeat_rule'];
+    final repeat = rawRepeat is String ? rawRepeat.trim().toLowerCase() : '';
+    const validRepeats = {'none', 'daily', 'weekly', 'monthly', 'yearly'};
+    final repeatRule = validRepeats.contains(repeat) ? repeat : 'none';
+
+    DateTime? dueAt;
+    final rawDue = json['due_at'];
+    if (rawDue is String &&
+        rawDue.trim().isNotEmpty &&
+        rawDue.trim().toLowerCase() != 'null') {
+      final cleaned = rawDue.trim();
+      dueAt =
+          DateTime.tryParse(cleaned) ??
+          ReminderParser.parse(cleaned, now: now).dueAt;
+    }
+
+    if (title.isEmpty && dueAt == null && repeatRule == 'none') return null;
+    return ReminderDraft(
+      title: title.isEmpty ? 'Reminder' : title,
+      dueAt: dueAt,
+      repeatRule: repeatRule,
+    );
+  }
+
+  /// Sends [input] with the prompt and schema for [intent].
+  Future<Map<String, dynamic>?> generateJson(IntentType intent, String input) {
+    final spec = IntentPrompts.forIntent(intent);
     return _model.use((engine) async {
       final messages = [
-        const LlamaChatMessage.fromText(
+        LlamaChatMessage.fromText(
           role: LlamaChatRole.system,
-          text: _systemPrompt,
+          text: spec.systemPrompt,
         ),
         LlamaChatMessage.fromText(role: LlamaChatRole.user, text: input),
       ];
-      const params = GenerationParams(
+      final params = GenerationParams(
         // The JSON reply is short. Fewer max tokens stops slow runaway text.
-        maxTokens: 96,
+        maxTokens: spec.maxTokens,
         temp: 0,
         topK: 1,
         topP: 1,
@@ -306,7 +269,7 @@ Examples:
         json = await engine.createStructuredJson<Map<String, dynamic>>(
           messages,
           output: LlamaStructuredOutput<Map<String, dynamic>>.jsonSchema(
-            schema: _schema,
+            schema: spec.schema,
             decoder: (value) => value,
           ),
           enableThinking: false,
@@ -318,7 +281,7 @@ Examples:
             .text();
         json = _extractJson(text);
       }
-      return parseJson(json);
+      return json;
     });
   }
 
@@ -362,8 +325,7 @@ Examples:
 
     final rawPerson = json['person'];
     var person = rawPerson is String ? rawPerson.trim() : null;
-    if (person != null &&
-        (person.isEmpty || person.toLowerCase() == 'null')) {
+    if (person != null && (person.isEmpty || person.toLowerCase() == 'null')) {
       person = null;
     }
 
