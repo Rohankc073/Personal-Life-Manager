@@ -43,14 +43,7 @@ class _Shell extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: shell,
-      floatingActionButton: MicFab(
-        onPressed: () => showModalBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          useRootNavigator: true,
-          builder: (_) => const CaptureSheet(),
-        ),
-      ),
+      floatingActionButton: MicFab(onPressed: () => showCaptureSheet(context)),
       bottomNavigationBar: NavigationBar(
         selectedIndex: shell.currentIndex,
         onDestinationSelected: shell.goBranch,

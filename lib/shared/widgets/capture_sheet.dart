@@ -4,8 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/ai/intent_router.dart';
 import 'capture_controller.dart';
 
-/// Type a sentence, review/edit the fields, then save. All capture state lives
-/// in Riverpod so double taps cannot record the same entry twice.
+Future<void> showCaptureSheet(BuildContext context) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useRootNavigator: true,
+      builder: (_) => const CaptureSheet(),
+    );
+
+/// Speak first, review the transcript, then save. Typing stays optional.
 class CaptureSheet extends ConsumerStatefulWidget {
   const CaptureSheet({super.key});
 
@@ -18,6 +25,8 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
   final _contact = TextEditingController();
   final _amount = TextEditingController();
   final _note = TextEditingController();
+  final _reminderTitle = TextEditingController();
+  bool _showTyping = false;
 
   @override
   void dispose() {
@@ -25,6 +34,7 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
     _contact.dispose();
     _amount.dispose();
     _note.dispose();
+    _reminderTitle.dispose();
     super.dispose();
   }
 
@@ -41,18 +51,75 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
     if (saved && mounted) Navigator.of(context).pop();
   }
 
+  Future<void> _pickDate(CaptureState state) async {
+    final now = DateTime.now();
+    final initial = state.reminderDueAt ?? now.add(const Duration(hours: 1));
+    final date = await showDatePicker(
+      context: context,
+      initialDate: DateTime(initial.year, initial.month, initial.day),
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: DateTime(now.year + 5),
+    );
+    if (date == null || !mounted) return;
+    final due = state.reminderDueAt ?? initial;
+    ref
+        .read(captureControllerProvider.notifier)
+        .updateReminderDueAt(
+          DateTime(date.year, date.month, date.day, due.hour, due.minute),
+        );
+  }
+
+  Future<void> _pickTime(CaptureState state) async {
+    final now = DateTime.now();
+    final initial = state.reminderDueAt ?? now.add(const Duration(hours: 1));
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+    );
+    if (time == null || !mounted) return;
+    var due = DateTime(
+      initial.year,
+      initial.month,
+      initial.day,
+      time.hour,
+      time.minute,
+    );
+    if (state.reminderDueAt == null && !due.isAfter(now)) {
+      due = due.add(const Duration(days: 1));
+    }
+    ref.read(captureControllerProvider.notifier).updateReminderDueAt(due);
+  }
+
+  static String _formatDue(DateTime? due) {
+    if (due == null) return 'Choose date and time';
+    final local = due.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(local.day)}/${two(local.month)}/${local.year} '
+        '${two(local.hour)}:${two(local.minute)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(captureControllerProvider);
     final notifier = ref.read(captureControllerProvider.notifier);
 
     ref.listen<CaptureState>(captureControllerProvider, (_, next) {
+      _sync(_input, next.inputText);
       _sync(_contact, next.contactName);
       _sync(_amount, next.amountText);
       _sync(_note, next.note);
+      _sync(_reminderTitle, next.reminderTitle);
     });
 
-    final canUseAi = state.inputText.trim().isNotEmpty && !state.isBusy;
+    final canUseAi =
+        (state.intent == IntentType.ledger ||
+            state.intent == IntentType.reminder) &&
+        state.inputText.trim().isNotEmpty &&
+        !state.isBusy &&
+        !state.isRecording;
+    final showInput =
+        _showTyping || state.inputText.trim().isNotEmpty || state.error != null;
+    final voiceEnabled = !state.isBusy;
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -63,26 +130,89 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
-            controller: _input,
-            autofocus: true,
-            enabled: !state.isBusy,
-            decoration: const InputDecoration(
-              hintText: 'Try: Ramesh ko 1500 diye',
-            ),
-            onChanged: notifier.onInputChanged,
+          Text(
+            'What do you want to say?',
+            style: Theme.of(context).textTheme.titleMedium,
           ),
+          const SizedBox(height: 4),
+          Text(
+            state.isRecording
+                ? 'Listening... Tap stop when you finish.'
+                : 'Tap the mic and speak. Typing is optional.',
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: voiceEnabled
+                ? (state.isRecording
+                      ? notifier.stopRecording
+                      : notifier.startRecording)
+                : null,
+            icon: Icon(state.isRecording ? Icons.stop : Icons.mic),
+            label: Text(
+              state.isRecording
+                  ? 'Stop and transcribe'
+                  : state.isTranscribing
+                  ? 'Transcribing...'
+                  : state.audioQueued
+                  ? 'Speak again'
+                  : 'Tap to speak',
+            ),
+          ),
+          if (state.isTranscribing) ...[
+            const SizedBox(height: 8),
+            const LinearProgressIndicator(),
+          ],
+          if (state.infoMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              state.infoMessage!,
+              style: TextStyle(color: Theme.of(context).colorScheme.primary),
+            ),
+          ],
+          if (state.error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              state.error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+          const SizedBox(height: 4),
+          TextButton(
+            onPressed: state.isBusy || state.isRecording
+                ? null
+                : () => setState(() => _showTyping = !_showTyping),
+            child: Text(_showTyping ? 'Hide typing' : 'Type instead'),
+          ),
+          if (showInput) ...[
+            const SizedBox(height: 4),
+            TextField(
+              controller: _input,
+              autofocus: _showTyping,
+              enabled: !state.isBusy && !state.isRecording,
+              maxLines: state.intent == IntentType.journal ? 4 : null,
+              decoration: InputDecoration(
+                hintText: state.intent == IntentType.journal
+                    ? 'Your journal entry'
+                    : 'Try: Ramesh ko 1500 diye',
+              ),
+              onChanged: notifier.onInputChanged,
+            ),
+          ],
           if (state.intent != null) ...[
             const SizedBox(height: 12),
             Text('Intent: ${state.intent!.name}'),
+          ],
+          if (state.intent == IntentType.journal) ...[
+            const SizedBox(height: 8),
+            const Text('This will save to today\'s journal.'),
           ],
           if (state.intent == IntentType.ledger) ...[
             const SizedBox(height: 8),
             TextField(
               controller: _contact,
-              enabled: !state.isBusy,
+              enabled: !state.isBusy && !state.isRecording,
               decoration: const InputDecoration(
                 labelText: 'Person / shop',
                 hintText: 'Ramesh or General',
@@ -92,7 +222,7 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
             const SizedBox(height: 8),
             TextField(
               controller: _amount,
-              enabled: !state.isBusy,
+              enabled: !state.isBusy && !state.isRecording,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -113,7 +243,7 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
                   ChoiceChip(
                     label: Text(type.name),
                     selected: state.entryType == type,
-                    onSelected: state.isBusy
+                    onSelected: state.isBusy || state.isRecording
                         ? null
                         : (_) => notifier.setEntryType(type),
                   ),
@@ -122,22 +252,75 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
             const SizedBox(height: 8),
             TextField(
               controller: _note,
-              enabled: !state.isBusy,
+              enabled: !state.isBusy && !state.isRecording,
               decoration: const InputDecoration(labelText: 'Note (optional)'),
               onChanged: notifier.updateNote,
             ),
           ],
-          if (state.error != null) ...[
+          if (state.intent == IntentType.reminder) ...[
             const SizedBox(height: 8),
-            Text(
-              state.error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            TextField(
+              controller: _reminderTitle,
+              enabled: !state.isBusy && !state.isRecording,
+              decoration: const InputDecoration(
+                labelText: 'Reminder title',
+                hintText: 'Doodh lana',
+              ),
+              onChanged: notifier.updateReminderTitle,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: state.isBusy || state.isRecording
+                      ? null
+                      : () => _pickDate(state),
+                  icon: const Icon(Icons.calendar_today),
+                  label: const Text('Date'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: state.isBusy || state.isRecording
+                      ? null
+                      : () => _pickTime(state),
+                  icon: const Icon(Icons.access_time),
+                  label: const Text('Time'),
+                ),
+                Text(_formatDue(state.reminderDueAt)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final rule in const [
+                  'none',
+                  'daily',
+                  'weekly',
+                  'monthly',
+                  'yearly',
+                ])
+                  ChoiceChip(
+                    label: Text(rule),
+                    selected: state.reminderRepeat == rule,
+                    onSelected: state.isBusy || state.isRecording
+                        ? null
+                        : (_) => notifier.updateReminderRepeat(rule),
+                  ),
+              ],
             ),
           ],
-          if (state.inputText.trim().isNotEmpty) ...[
+          if (state.intent == IntentType.decision) ...[
+            const SizedBox(height: 8),
+            const Text('Decision capture is next. Your text is ready to use.'),
+          ],
+          if (canUseAi) ...[
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: canUseAi ? notifier.askAi : null,
+              onPressed: notifier.askAi,
               icon: state.isAskingAi
                   ? const SizedBox(
                       width: 16,
@@ -145,7 +328,11 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.smart_toy_outlined),
-              label: Text(_aiLabel(state)),
+              label: Text(
+                state.isAskingAi
+                    ? 'Qwen soch raha hai...'
+                    : 'Ask Qwen AI (offline)',
+              ),
             ),
           ],
           const SizedBox(height: 12),
@@ -164,16 +351,14 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
                       Text('Saving...'),
                     ],
                   )
-                : const Text('Save to ledger'),
+                : Text(switch (state.intent) {
+                    IntentType.journal => 'Save to journal',
+                    IntentType.reminder => 'Save reminder',
+                    _ => 'Save to ledger',
+                  }),
           ),
         ],
       ),
     );
-  }
-
-  static String _aiLabel(CaptureState state) {
-    return state.isAskingAi
-        ? 'Qwen soch raha hai...'
-        : 'Ask Qwen AI (offline)';
   }
 }
