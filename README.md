@@ -14,37 +14,58 @@ flutter run
 
 The Chrome and Linux toolchain errors in `flutter doctor` do not matter for this app.
 
-To try it: tap the mic, type `Ramesh ko 1500 diye`, save, open the Khata tab.
+To try it: tap the mic and speak `Ramesh ko 1500 diye`, or tap "Type instead". Save, then open the Khata tab.
 
-### Install the offline AI model (Android)
+### Build and install from one script
 
-The app does not download models inside the app. Connect the phone, then run:
-
-```bash
-./tool/install_android.sh
-```
-
-The script checks the phone's Android version, RAM, and CPU. It chooses `Qwen3 0.6B` for 2 to 4 GB phones or `Qwen3 1.7B` for 6 GB phones, downloads that model once on the computer, installs the APK, and pushes the model over USB. Later installs reuse the computer cache.
-
-Options:
+The project has one install helper for Android and iOS:
 
 ```bash
-./tool/install_android.sh --model auto   # default: choose by phone RAM
-./tool/install_android.sh --model lite   # Qwen3 0.6B, ~378 MB
-./tool/install_android.sh --model fast   # Qwen3 1.7B, ~1.1 GB
-./tool/install_android.sh --skip-build   # use an existing APK
+./tool/install.sh
 ```
 
-The app checks the device OS version and RAM when it starts the AI. It only loads a compatible local model. On iOS, the same check is in the app; the model will need to be bundled or delivered on a Mac later.
+On Linux, it installs to a connected Android phone. On a Mac, it prefers a connected Android phone; use `--ios` for an iPhone.
 
-## iOS (on the Mac)
+Build and install order:
 
-1. Install Xcode and Flutter 3.50.4, then copy or clone this project (commit `ios/` to git).
-2. Run `flutter pub get` and `dart run build_runner build`.
-3. Open `ios/Runner.xcworkspace`, choose your signing team under Signing & Capabilities.
-4. Run on a real iPhone. ML Kit may not run on Apple Silicon simulators.
+1. Connect and unlock the phone.
+2. Run `flutter pub get` (the script does this for iOS; Android build does it too).
+3. Build the app.
+4. Install the app on the phone.
+5. Download missing models on the computer, then copy them to the phone.
+6. Launch the app once on iPhone so the model folder exists.
 
-A free Apple ID works for testing, but the install expires after 7 days.
+Android:
+
+```bash
+./tool/install.sh                         # app + LLM + AksharSTT + Whisper fallback
+./tool/install.sh --model auto            # choose LLM by phone RAM
+./tool/install.sh --model lite            # Qwen3 0.6B, ~378 MB
+./tool/install.sh --model fast            # Qwen3 1.7B, ~1.1 GB
+./tool/install.sh --akshar v4             # AksharSTT v4 4-bit, ~29.5 MB
+./tool/install.sh --akshar lite           # AksharSTT Lite v4 2-bit, ~20.4 MB
+./tool/install.sh --stt tiny              # Whisper tiny Q5_1 fallback, ~31 MB
+./tool/install.sh --stt none              # skip Whisper fallback
+./tool/install.sh --skip-build            # use an existing APK
+```
+
+The Android helper checks the phone's Android version, RAM, and CPU. It installs the APK, then pushes the LLM, Whisper and Vosk models over USB. Models are downloaded once on the computer and reused from the cache.
+
+iOS (on a Mac):
+
+1. Install Xcode and CocoaPods (`brew install cocoapods`).
+2. Sign into Xcode with your Apple ID (`Xcode > Settings > Accounts`).
+3. Connect the iPhone, tap Trust, and turn on Developer Mode.
+4. Run the helper with your 10-character team ID:
+
+```bash
+./tool/install.sh --ios --team YOUR_TEAM_ID
+./tool/install.sh --ios --skip-build --team YOUR_TEAM_ID
+```
+
+The iOS path builds with CocoaPods, downloads the Vosk native iOS binaries into the plugin, builds a signed release app, installs it with `devicectl`, launches it once, and copies the LLM, Whisper and Vosk models into the app's `Library/Application Support/models` folder. If the Mac cannot build iOS yet, the script fails with the exact missing step.
+
+The app checks the device OS version and RAM when it starts the AI. It only loads a compatible local model. AksharSTT v4 runs first for speech (Hindi, English, Hinglish), then Whisper.cpp as fallback when AksharSTT is missing or fails. If no speech model is installed, the app queues the raw WAV audio in encrypted local storage.
 
 ## State of the scaffold
 
@@ -52,20 +73,23 @@ A free Apple ID works for testing, but the install expires after 7 days.
 |---|---|
 | Navigation, theme | Working screens (mostly placeholders) |
 | Encrypted database, all 6 tables | Written; ledger is used end to end |
-| Ledger entry from typed text | Written |
+| Ledger entry from text or voice | Written; voice transcription needs a phone check |
 | Money, intent rules, scorecard math, model unloading | Written and tested |
-| Recorder, OCR, notifications, app lock, file encryption | Service classes, not connected to any screen |
-| Offline LLM | Qwen fallback written; models installed by the Android helper |
-| Speech to text, sync | Interface only or not started |
+| Journal capture and encrypted voice queue | Written; UI and transcription need a phone check |
+| OCR, app lock, file encryption | Service classes, not connected to all screens |
+| Offline LLM | Qwen fallback written; ledger, reminder, journal and decision prompts are separate |
+| Offline speech to text | AksharSTT v4 (Cactus 4.2.2) primary, Whisper.cpp fallback, encrypted queue if models are missing |
+| Reminders and alarms | Local parser, repository, reminders screen and notification alarms written; phone check pending |
+| Sync | Not started |
 | `assets/i18n` | Starter strings, no loader yet |
 
 ## Suggested order of work
 
 1. Confirm the database opens on your phone.
-2. Reminders: connect `NotificationService`, test after a reboot.
-3. Vault: camera, OCR, `VaultCipher`.
-4. Voice: download a model, implement `SpeechToText` with sherpa-onnx.
-5. Scorecard UI, then journal.
+2. Test journal voice capture with Whisper and Vosk models on the phone.
+3. Reminders: test alarms on the phone after a reboot.
+4. Vault: camera, OCR, `VaultCipher`.
+5. Scorecard UI.
 6. Sync and cloud AI last.
 
 ## Blueprint points to settle

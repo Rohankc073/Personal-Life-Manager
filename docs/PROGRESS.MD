@@ -24,16 +24,16 @@ Percentages count items, not effort. The unstarted items are often the harder on
 |---|---|---|---|---|---|
 | Foundation | 2 | 6 | 1 | 9 | 22% |
 | Daily journal | 0 | 1 | 4 | 5 | 0% |
-| Voice and intent | 2 | 2 | 1 | 5 | 40% |
-| Ledger, reminders, vault | 1 | 6 | 4 | 11 | 9% |
+| Voice and intent | 2 | 3 | 0 | 5 | 40% |
+| Ledger, reminders, vault | 1 | 7 | 3 | 11 | 9% |
 | Decisions | 1 | 0 | 4 | 5 | 20% |
 | Sync and backend | 0 | 1 | 4 | 5 | 0% |
 | Release checks | 0 | 0 | 4 | 4 | 0% |
-| **MVP total** | **6** | **16** | **22** | **44** | **14%** |
+| **MVP total** | **6** | **18** | **20** | **44** | **14%** |
 
-**Current state:** Khata, local parsing, contact grouping with manual edits, and the offline Qwen fallback are written. `tool/install_android.sh` now builds the release APK, installs it on the 6 GB Android 15 phone (SM-M146B), and pushes the cached Qwen3 1.7B model over USB. The app reads Android/iOS version, RAM, and CPU ABI; the RAM unit bug (MB read as bytes) is fixed, and release lint is disabled for the `image_picker_android` AGP crash. Local parsing and the Qwen prompt now cover digit, decimal, and word money amounts (`100`, `12.5`, `sau`, `do sau`, `three hundred`, `sabah sau` as ₹125). `flutter analyze` and all 10 tests pass. The app has not been opened on the phone yet, so AI answers, editable capture, and the double-save guard still need a phone check. The iOS target is 16.4; no iOS build or model helper has run yet.
+**Current state:** Khata, local parsing, contact grouping with manual edits, and the offline Qwen fallback are written. The capture sheet is now voice-first: tapping the mic records a 16 kHz mono WAV, tries **AksharSTT v4** first (29.5 MB `.cact` via the native Cactus 4.2.2 C bridge, with Lite v4 20.4 MB option), then Whisper.cpp tiny/base as fallback. Vosk has been removed. If no speech model is available, the raw audio is queued in encrypted local storage. Journal entries now save from voice or optional typing, and ledger, reminder, journal and decision intents each have their own Qwen prompt. The reminder/alarm parser now matches the ledger parser's depth: Devanagari digits, word numbers (for AksharSTT output), Hindi time fractions (`saade`, `sawa`, `paune`, `dedh`, `dhai`), `bajkar`, relative durations (`in 10 minutes`, `10 minute baad`, `aadhe ghante baad`), named months, ordinals, weekdays, repeat rules, alarm detection, and Qwen fallback. One helper, `tool/install.sh`, handles Android and iOS, downloads the Cactus runtime library, and pushes the LLM, AksharSTT and Whisper models over USB.
 
-**Next milestone:** open the installed app on SM-M146B and test AI answers, editable capture, and the duplicate-save guard. Then build iOS on a Mac.
+**Next milestone:** run `./tool/install.sh` on SM-M146B, then test journal voice capture, Whisper-to-Vosk fallback, encrypted queue behavior, and reminder alarms on the phone. After that, test `./tool/install.sh --ios --team TEAM_ID` on a Mac.
 
 ## MVP (Phase 1, months 1 to 3)
 
@@ -53,7 +53,7 @@ Percentages count items, not effort. The unstarted items are often the harder on
 ### Daily journal
 | | Item | Note |
 |---|---|---|
-| 🟡 | Voice recording | Recorder class only |
+| 🟡 | Voice recording | Recorder connected to voice-first journal capture; encrypted queue written; phone check pending |
 | ⬜ | Extract events, good deeds, mood, tomorrow's plan | |
 | ⬜ | Next-day to-do cards | |
 | ⬜ | Daily timeline | |
@@ -62,9 +62,9 @@ Percentages count items, not effort. The unstarted items are often the harder on
 ### Voice and intent
 | | Item | Note |
 |---|---|---|
-| ⬜ | Offline speech to text | Interface only |
+| 🟡 | Offline speech to text | AksharSTT v4 (Cactus 4.2.2 native C bridge + Dart FFI) primary with Whisper.cpp fallback; Vosk removed; phone test pending |
 | ✅ | Rule-based intent parser, first version | Logic tests in plain Dart. Now covers more Hindi/Hinglish/English words, number words, fractions and Devanagari digits |
-| 🟡 | Confirmation card before saving | Typed input with editable person, amount, type and note. Riverpod save guard passes analyze/tests; not re-run on phone |
+| 🟡 | Confirmation card before saving | Voice-first capture with optional typing, editable ledger fields, journal save, and Riverpod save guard. Analyze/tests pass; not run on phone |
 | ✅ | Load and unload heavy models | Logic test in plain Dart; model now unloads after idle time and when capture closes |
 | 🟡 | On-device GGUF intent fallback | App picks a local model from Android/iOS version and RAM: 0.6B for 2 to 4 GB phones, 1.7B for 6 GB, 4B optional. Release APK and cached Qwen3 1.7B model installed on SM-M146B via the Android helper; MB-to-bytes RAM bug fixed. Analyze and 10 logic tests pass; AI not opened/tested on phone |
 
@@ -76,8 +76,8 @@ Percentages count items, not effort. The unstarted items are often the harder on
 | 🟡 | Green/red cards with totals per contact | Grouped contact list with net balance written; analyze/tests pass, UI not viewed |
 | 🟡 | Edit and delete ledger entries, set balance by hand | Contact detail screen and repository written; in-memory Drift test passed earlier, not run on phone |
 | ⬜ | WhatsApp Udhaar card | |
-| 🟡 | Local alarms | Service written, not connected |
-| ⬜ | Voice-created and recurring reminders | |
+| 🟡 | Local alarms | NotificationService connected to reminders with daily/weekly/monthly/yearly repeat support; phone alarm check pending |
+| 🟡 | Voice-created and recurring reminders | Offline reminder parser, capture fields, repository and Reminders screen written; phone check pending |
 | ⬜ | Camera scanner | |
 | 🟡 | On-device OCR | Service written, not connected. Hindi does not work on iOS |
 | 🟡 | Encrypted document storage | Cipher written, no vault yet |
@@ -122,17 +122,34 @@ All ⬜: Marathi, Gujarati, Tamil, Telugu; family shared space; SMS parsing; nat
 ## Log
 
 ### 29 Dec 2026
+- Replaced Vosk with **AksharSTT v4** (`akshar-v4.cact`, 29.5 MB 4-bit, plus Lite v4 20.4 MB option) as the primary offline STT engine, keeping Whisper.cpp as fallback. Added a tiny thread-safe native C bridge (`native/akshar_stt/`) linked against Cactus 4.2.2 (`libcactus.a`) for Android ARM64 (CMake + auto-fetch) and iOS (local CocoaPods pod), plus Dart FFI isolate runner (`lib/core/voice/akshar_stt.dart`).
+- Removed `vosk_flutter_service`, `vosk_stt.dart`, and Vosk/JNA R8 ProGuard rules. Updated `tool/install.sh` to fetch Cactus 4.2.2 runtimes and push AksharSTT + Whisper fallback models.
+- Rewrote the reminder and alarm parser (`lib/features/reminders/domain/`) to match the ledger parser's quality: Devanagari digits and 0–59 word numbers (matching AksharSTT's word-number output), proper `paune`/`sawa`/`saade`/`dedh`/`dhai` fraction math, `bajkar`, relative durations (`in 10 minutes`, `10 minute baad`, `aadhe ghante baad`), named months, ordinals, weekdays, alarm detection, repeat rules, and Qwen fallback (`parseReminderJson`).
+- Fixed failing reminder tests (previous tests had incorrect expectations for `kal`, `Monday`, and `paune`) and expanded coverage for Hinglish, English, and Devanagari AksharSTT transcripts.
+- Added voice-first capture with optional typing. The mic records 16 kHz mono WAV audio and shows the transcript for review before saving.
+- Added on-device speech to text: quantized Whisper.cpp tiny/base first, then Vosk small Hindi and Indian English fallback. Split local model files under `models/stt/`.
+- Added one `tool/install.sh` helper that installs the app and pushes the LLM, Whisper and Vosk models over USB for Android and iOS.
+- Added an encrypted local audio queue. If speech models are missing or transcription fails, the app saves the raw WAV encrypted and shows the pending count on the Journal screen.
+- Added journal repository and Journal screen list. Journal captures save with date and transcript; manual edits stay available.
+- Added separate strict Qwen prompts and JSON schemas for ledger, reminder, journal and decision intents.
+- Implemented reminders and alarms: Hindi/Hinglish/English date-time parser, reminder repository, notification scheduling with repeat rules, Reminders screen with complete/delete, and reminder fields in the capture sheet.
+- Merged the LLM and speech installers into one cross-platform `tool/install.sh` helper.
+- Added an iOS path: CocoaPods setup, Vosk iOS binary download, signed release build, `devicectl` install, app launch, and model copy into app support storage. The iOS path is not built or tested yet because no Mac is available.
+- `flutter analyze` has no errors, and all 16 tests pass. The new voice and alarm flow was not run on the phone yet.
+- Fixed the Android release build: corrected Flutter's Android SDK path to `/home/anmolkhatiwada/Android/Sdk`, forced plugin modules to use the app NDK 28.2, and added JNA `java.awt` R8 warnings. Release APK now builds at 213.6 MB.
+- Replaced `tool/install_android.sh` with one cross-platform `tool/install.sh` for Android and iOS (build, install, model cache, LLM, Whisper, Vosk, and iOS app-container copy). Switched iOS to CocoaPods for Vosk native framework support; iOS build and copy still need a Mac test.
+- Added first-launch model folder creation in `main.dart` so iOS can receive models in `Library/Application Support/models/stt`.
 - Added word-based money parsing for Hinglish, Hindi, and English amounts (`sau`, `do sau`, `three hundred`, `sabah sau` = ₹125, fraction forms, and mixed forms like `2 hazaar paanch sau`) alongside digits and decimals (`100`, `1500`, `12.5`). Updated the Qwen prompt with the same amount examples.
 - Fixed the Android/iOS RAM check: `device_info_plus` returns RAM in MB, and the app now converts it to bytes. The 6 GB phone now selects Qwen3 1.7B instead of reporting no compatible model.
 - Fixed the release build failure from the `image_picker_android` lint crash by disabling release-build lint in `android/app/build.gradle.kts`.
-- Ran `./tool/install_android.sh` on SM-M146B (Android 15, 5.3 GiB RAM): release APK built (213.6 MB), installed, and the cached Qwen3 1.7B model pushed over USB.
+- Ran the Android helper on SM-M146B (Android 15, 5.3 GiB RAM): release APK built (213.6 MB), installed, and the cached Qwen3 1.7B model pushed over USB. (The Android helper is now `tool/install.sh`.)
 - `flutter test` passed: 10 tests. `flutter analyze` had no errors or new warnings, only existing Material deprecation notices. The app was not opened on the phone, so AI answer speed and UI behavior are not tested yet.
 
 ### 28 Dec 2026
 - Expanded local parsing for more Hindi, Hinglish, and English messages, including number words, fractions, Devanagari digits, and contact names.
 - Added stable contact IDs and grouped Khata entries by contact. Added a contact detail screen to add, edit, delete, and set balances by hand.
 - Added the offline Qwen GGUF fallback. Switched the default model to Qwen3 1.7B Q4_K_M (~1.1 GB); kept the 4B Hindi model as an optional config.
-- Removed in-app model download. Added `tool/install_android.sh`: it checks Android version, RAM, and CPU ABI, selects Qwen3 0.6B for 2 to 4 GB phones or 1.7B for 6 GB phones, downloads once on the computer, installs the APK, and pushes the model over USB. Later runs reuse the computer cache.
+- Removed in-app model download. Added the Android helper (now `tool/install.sh`): it checks Android version, RAM, and CPU ABI, selects Qwen3 0.6B for 2 to 4 GB phones or 1.7B for 6 GB phones, downloads once on the computer, installs the APK, and pushes the model over USB. Later runs reuse the computer cache.
 - Added `device_info_plus` and shared Android/iOS compatibility checks. The app loads only a compatible local model (Android API 24+ and arm64; iOS 16.4+).
 - Added lower context and reply limits, 4-thread cap, mmap, idle unload, and Android `largeHeap`.
 - Added editable capture fields and a Riverpod `CaptureController` to block double saves.

@@ -7,8 +7,8 @@ Sizes are download sizes unless noted. "Not re-checked" means the figure is from
 | Job | Start with | Upgrade / alternative |
 |---|---|---|
 | OCR | ML Kit (Latin + Devanagari) | PP-OCR Devanagari for Hindi on iOS |
-| Hindi speech | IndicConformer Hindi int8 (~138 MB) | Vosk small Hindi on very weak phones |
-| Hinglish speech | Whisper-Hindi2Hinglish Swift int8 (~150 MB) | Cloud re-transcription |
+| Hindi speech | AksharSTT v4 (`akshar-v4.cact`, ~29.5 MB) via Cactus 4.2.2 | AksharSTT Lite v4 (~20.4 MB), or Whisper.cpp fallback |
+| Hinglish speech | AksharSTT v4 (~29.5 MB, Devanagari Hindi + Latin English) | Whisper.cpp tiny/base Q5_1 fallback |
 | Intent | The rule parser in `lib/core/ai/` (0 MB) | Qwen3 0.6B or fine-tuned FunctionGemma |
 | Reasoning | Scorecard math (0 MB) | Gemma 4 E2B on high-end phones |
 
@@ -29,16 +29,20 @@ One runtime, `sherpa_onnx` (Apache-2.0, added by `setup.sh`), covers most of the
 
 | Model | Size | Licence | Notes |
 |---|---|---|---|
+| **AksharSTT v4** (`byteknotlabs/AksharSTT-V4`, 4-bit) | ~29.5 MB | Apache-2.0 | **Current primary STT.** Purpose-built for Hindi, English and Hinglish (Devanagari Hindi + Latin English, numbers as words). Runs offline via Cactus 4.2.2 (`libcactus.a`). |
+| **AksharSTT Lite v4** (`byteknotlabs/AksharSTT-Lite-V4`, 2-bit) | ~20.4 MB | Apache-2.0 | Smaller option for low-RAM phones via the same Cactus 4.2.2 runtime. |
 | IndicConformer Hindi int8 | ~138 MB | MIT | Devanagari output. Transcribes finished clips, no live text. Other Indian languages (Marathi, Gujarati, Tamil, Telugu) exist at ~190 MB each. |
 | Whisper-Hindi2Hinglish Swift int8 | ~150 MB | Apache-2.0 | Code-mixed speech. |
 | Whisper-Hindi2Hinglish Apex int8 | ~1.0 GB | Apache-2.0 | Too heavy for most phones. |
 | Large-v3 Hinglish int8 export | ~1.78 GB, ~2 GB RAM | Apache-2.0 | Slower than real time on most phones. |
-| Vosk small `hi` / `en-in` | ~40 MB each, not re-checked | Apache-2.0 | Live text, lower accuracy. Needs the Vosk runtime, not sherpa-onnx. |
-| Whisper tiny / base (whisper.cpp) | ~75 / ~145 MB, not re-checked | MIT | Fine for English; expect weak Hindi. |
+| Vosk small `hi` / `en-in` | ~40 MB each, not re-checked | Apache-2.0 | Removed from the app due to poor accuracy; replaced by AksharSTT v4. |
+| Whisper tiny / base (whisper.cpp, Q5_1) | ~31 / ~57 MB | MIT | Current secondary fallback if AksharSTT is missing or fails. |
 | Moonshine (English) | Small, not re-checked | Check per model | English only option. |
 | Silero VAD | ~2 MB, not re-checked | MIT | Trims silence before transcription. |
 
-Hinglish models may write Roman or Devanagari text, so the intent parser accepts both.
+Hinglish models may write Roman or Devanagari text (AksharSTT writes mixed Devanagari Hindi + Latin English with numbers as words), so both intent and reminder/alarm parsers accept Roman, Devanagari and word numbers.
+
+Current app path: **AksharSTT v4** (`native/akshar_stt/` + Cactus 4.2.2 `libcactus.a` + Dart FFI) first, **`whisper_ggml`** (whisper.cpp) fallback. If no model is installed, raw WAV audio is queued in encrypted local storage.
 
 ## Intent and reasoning LLMs
 
@@ -87,6 +91,10 @@ Record 100 to 200 real sentences (names, amounts, dates, noisy shop background, 
 
 ## Sources
 
+- https://huggingface.co/byteknotlabs/AksharSTT-V4
+- https://huggingface.co/byteknotlabs/AksharSTT-Lite-V4
+- https://huggingface.co/Cactus-Compute/cactus
+- https://github.com/byteknotlabsai/akshar
 - https://pub.dev/packages/google_mlkit_text_recognition
 - https://huggingface.co/monkt/paddleocr-onnx
 - https://huggingface.co/daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8
