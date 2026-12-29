@@ -44,6 +44,12 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Local Android build output and diagnostics
+/android/app/build/
+/android/.kotlin/
+/android/build/
+*.hprof
+
 # Widget Preview related
 .widget_preview/
 devtools_options.yaml
