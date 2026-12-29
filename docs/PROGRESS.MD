@@ -1,6 +1,6 @@
 # Personal Life Manager: progress
 
-Last updated: 28 Dec 2026
+Last updated: 29 Dec 2026
 
 ## How to keep this file
 
@@ -31,9 +31,9 @@ Percentages count items, not effort. The unstarted items are often the harder on
 | Release checks | 0 | 0 | 4 | 4 | 0% |
 | **MVP total** | **6** | **16** | **22** | **44** | **14%** |
 
-**Current state:** Khata, local parsing, contact grouping with manual edits, and the offline Qwen fallback are written. The app ran on an Android phone, but that run showed a slow 4B download, slow answers, a 6 GB RAM crash, and duplicate saves on double tap. In-app model download is now removed: `tool/install_android.sh` checks the phone's Android version, RAM, and ABI, downloads a compatible model once on the computer, and pushes it over USB with the APK. The app checks Android/iOS version and RAM and loads only a compatible local file. Analyze and logic tests pass, but the helper and app still need a phone run. The iOS target is raised to 16.4; no iOS build or model helper has run yet.
+**Current state:** Khata, local parsing, contact grouping with manual edits, and the offline Qwen fallback are written. `tool/install_android.sh` now builds the release APK, installs it on the 6 GB Android 15 phone (SM-M146B), and pushes the cached Qwen3 1.7B model over USB. The app reads Android/iOS version, RAM, and CPU ABI; the RAM unit bug (MB read as bytes) is fixed, and release lint is disabled for the `image_picker_android` AGP crash. Local parsing and the Qwen prompt now cover digit, decimal, and word money amounts (`100`, `12.5`, `sau`, `do sau`, `three hundred`, `sabah sau` as ₹125). `flutter analyze` and all 10 tests pass. The app has not been opened on the phone yet, so AI answers, editable capture, and the double-save guard still need a phone check. The iOS target is 16.4; no iOS build or model helper has run yet.
 
-**Next milestone:** run `./tool/install_android.sh` on the 6 GB phone and test AI, editable capture, and the duplicate-save guard. Then build iOS on a Mac.
+**Next milestone:** open the installed app on SM-M146B and test AI answers, editable capture, and the duplicate-save guard. Then build iOS on a Mac.
 
 ## MVP (Phase 1, months 1 to 3)
 
@@ -43,7 +43,7 @@ Percentages count items, not effort. The unstarted items are often the harder on
 | ✅ | Feature-first folder structure | Present in the project |
 | 🟡 | `setup.sh` (packages, platforms, code generation) | Not yet run |
 | 🟡 | Android and iOS permissions and settings | Patcher tried on Flutter 3.50.4 templates only. Android `largeHeap` added; iOS target raised to 16.4 for llamadart, not built |
-| ✅ | First run on an Android phone | Ran; reported slow 4B model, 6 GB crash and double-save bug. Fixes need a re-test |
+| ✅ | First run on an Android phone | Ran; reported slow 4B model, 6 GB crash and double-save bug. Release APK with 1.7B installed again on SM-M146B; fixes need an in-app re-test |
 | ⬜ | First run on an iPhone | Needs the Mac |
 | 🟡 | Navigation and theme | Written, not fully checked |
 | 🟡 | Encrypted database, 6 tables | Written and opened on Android phone; contact migration needs a full check |
@@ -66,7 +66,7 @@ Percentages count items, not effort. The unstarted items are often the harder on
 | ✅ | Rule-based intent parser, first version | Logic tests in plain Dart. Now covers more Hindi/Hinglish/English words, number words, fractions and Devanagari digits |
 | 🟡 | Confirmation card before saving | Typed input with editable person, amount, type and note. Riverpod save guard passes analyze/tests; not re-run on phone |
 | ✅ | Load and unload heavy models | Logic test in plain Dart; model now unloads after idle time and when capture closes |
-| 🟡 | On-device GGUF intent fallback | App picks a local model from Android/iOS version and RAM: 0.6B for 2 to 4 GB phones, 1.7B for 6 GB, 4B optional. Android install helper downloads once on the computer and pushes over USB; no in-app download. Analyze/tests pass; needs a phone run |
+| 🟡 | On-device GGUF intent fallback | App picks a local model from Android/iOS version and RAM: 0.6B for 2 to 4 GB phones, 1.7B for 6 GB, 4B optional. Release APK and cached Qwen3 1.7B model installed on SM-M146B via the Android helper; MB-to-bytes RAM bug fixed. Analyze and 10 logic tests pass; AI not opened/tested on phone |
 
 ### Ledger, reminders, vault
 | | Item | Note |
@@ -117,9 +117,16 @@ All ⬜: Marathi, Gujarati, Tamil, Telugu; family shared space; SMS parsing; nat
 
 - Hindi OCR on iOS: PP-OCR, or a native ML Kit bridge?
 - Accept voice packs of about 140 MB instead of 40 to 75 MB?
-- Confirm the Qwen3 1.7B download size, answer speed, and memory use on the 6 GB Android phone.
+- Confirm answer speed and memory use of Qwen3 1.7B on the 6 GB Android phone. Download size is confirmed (~1.1 GB) and the model pushes over USB.
 
 ## Log
+
+### 29 Dec 2026
+- Added word-based money parsing for Hinglish, Hindi, and English amounts (`sau`, `do sau`, `three hundred`, `sabah sau` = ₹125, fraction forms, and mixed forms like `2 hazaar paanch sau`) alongside digits and decimals (`100`, `1500`, `12.5`). Updated the Qwen prompt with the same amount examples.
+- Fixed the Android/iOS RAM check: `device_info_plus` returns RAM in MB, and the app now converts it to bytes. The 6 GB phone now selects Qwen3 1.7B instead of reporting no compatible model.
+- Fixed the release build failure from the `image_picker_android` lint crash by disabling release-build lint in `android/app/build.gradle.kts`.
+- Ran `./tool/install_android.sh` on SM-M146B (Android 15, 5.3 GiB RAM): release APK built (213.6 MB), installed, and the cached Qwen3 1.7B model pushed over USB.
+- `flutter test` passed: 10 tests. `flutter analyze` had no errors or new warnings, only existing Material deprecation notices. The app was not opened on the phone, so AI answer speed and UI behavior are not tested yet.
 
 ### 28 Dec 2026
 - Expanded local parsing for more Hindi, Hinglish, and English messages, including number words, fractions, Devanagari digits, and contact names.
