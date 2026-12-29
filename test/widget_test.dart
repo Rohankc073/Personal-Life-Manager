@@ -1,11 +1,23 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:personal_life_manager/core/ai/intent_fallback.dart';
+import 'package:personal_life_manager/core/ai/intent_prompts.dart';
 import 'package:personal_life_manager/core/ai/intent_router.dart';
 import 'package:personal_life_manager/core/ai/model_compatibility.dart';
 import 'package:personal_life_manager/core/ai/model_config.dart';
+import 'package:personal_life_manager/core/encryption/vault_cipher.dart';
 import 'package:personal_life_manager/core/money/money.dart';
+import 'package:personal_life_manager/core/voice/akshar_stt.dart';
 import 'package:personal_life_manager/core/voice/lazy_model.dart';
+import 'package:personal_life_manager/core/voice/local_speech_to_text.dart';
+import 'package:personal_life_manager/core/voice/stt_model_config.dart';
+import 'package:personal_life_manager/core/voice/voice_queue.dart';
+import 'package:personal_life_manager/core/voice/whisper_stt.dart';
 import 'package:personal_life_manager/features/decision_engine/domain/scorecard.dart';
+import 'package:personal_life_manager/features/reminders/domain/reminder_parser.dart';
 
 void main() {
   test('money is exact paise', () {
@@ -57,8 +69,7 @@ void main() {
   });
 
   test('direction follows who gave and who took', () {
-    EntryType? type(String sentence) =>
-        IntentRouter.parse(sentence).entryType;
+    EntryType? type(String sentence) => IntentRouter.parse(sentence).entryType;
 
     // Giving by me, including return of money.
     expect(type('mene bikas ke 50 lautadiya'), EntryType.lena);
@@ -288,6 +299,409 @@ void main() {
     expect(r?.amountPaise, 5000);
   });
 
+  test('speech models match RAM and AksharSTT runs before Whisper', () async {
+    const sixGb = DeviceProfile(
+      osName: 'android',
+      osVersion: '15',
+      sdkInt: 35,
+      ramBytes: 6 * 1024 * 1024 * 1024,
+      isArm64: true,
+    );
+    expect(compatibleAksharModels(sixGb).first, aksharV4Model);
+    expect(compatibleWhisperModels(sixGb).first, whisperBaseModel);
+
+    const lowRam = DeviceProfile(
+      osName: 'android',
+      osVersion: '13',
+      sdkInt: 33,
+      ramBytes: 1200 * 1024 * 1024,
+      isArm64: true,
+    );
+    expect(compatibleAksharModels(lowRam), [aksharLiteV4Model]);
+
+    const fourGb = DeviceProfile(
+      osName: 'android',
+      osVersion: '13',
+      sdkInt: 33,
+      ramBytes: 4 * 1024 * 1024 * 1024,
+      isArm64: true,
+    );
+    expect(compatibleWhisperModels(fourGb), [whisperTinyModel]);
+
+    final primary = LocalSpeechToText(
+      akshar: const _FakeAkshar('कल सुबह आठ बजे दूध लाना है'),
+      whisper: const _FailingWhisper(),
+      resolver: () async => const ResolvedSttModels(
+        akshar: [ResolvedAksharModel(aksharV4Model, '/akshar-v4.cact')],
+        whisper: [ResolvedWhisperModel(whisperBaseModel, '/base.bin')],
+      ),
+    );
+    final aksharResult = await primary.transcribeDetailed('voice.wav');
+    expect(aksharResult.engine, SttEngine.akshar);
+    expect(aksharResult.text, 'कल सुबह आठ बजे दूध लाना है');
+
+    final fallback = LocalSpeechToText(
+      akshar: const _FailingAkshar(),
+      whisper: const _FakeWhisper('aaj accha din tha'),
+      resolver: () async => const ResolvedSttModels(
+        akshar: [ResolvedAksharModel(aksharV4Model, '/akshar-v4.cact')],
+        whisper: [ResolvedWhisperModel(whisperBaseModel, '/base.bin')],
+      ),
+    );
+    final whisperResult = await fallback.transcribeDetailed('voice.wav');
+    expect(whisperResult.engine, SttEngine.whisper);
+    expect(whisperResult.text, 'aaj accha din tha');
+
+    final none = LocalSpeechToText(
+      resolver: () async => const ResolvedSttModels.empty(),
+    );
+    expect(
+      () => none.transcribeDetailed('voice.wav'),
+      throwsA(isA<SpeechModelUnavailableException>()),
+    );
+
+    expect(
+      AksharSttTranscriber.parseTranscriptJson(
+        '{"text":" workspace में  पांच tabs ","language":"hi"}',
+      ),
+      'workspace में पांच tabs',
+    );
+    expect(AksharSttTranscriber.parseTranscriptJson('not json'), '');
+
+    // Verify 16-bit mono WAV decoding to normalized float32.
+    final wav = ByteData(48);
+    wav.setUint32(0, 0x46464952, Endian.little); // RIFF
+    wav.setUint32(4, 40, Endian.little);
+    wav.setUint32(8, 0x45564157, Endian.little); // WAVE
+    wav.setUint32(12, 0x20746d66, Endian.little); // fmt 
+    wav.setUint32(16, 16, Endian.little);
+    wav.setUint16(20, 1, Endian.little); // PCM
+    wav.setUint16(22, 1, Endian.little); // mono
+    wav.setUint32(24, 16000, Endian.little);
+    wav.setUint32(28, 32000, Endian.little);
+    wav.setUint16(32, 2, Endian.little);
+    wav.setUint16(34, 16, Endian.little);
+    wav.setUint32(36, 0x61746164, Endian.little); // data
+    wav.setUint32(40, 4, Endian.little);
+    wav.setInt16(44, 16384, Endian.little);
+    wav.setInt16(46, -16384, Endian.little);
+    final pcm = AksharSttTranscriber.decodeWavToFloat32Mono(
+      wav.buffer.asUint8List(),
+    );
+    expect(pcm.length, 2);
+    expect(pcm[0], closeTo(0.5, 0.001));
+    expect(pcm[1], closeTo(-0.5, 0.001));
+  });
+
+  test('unavailable voice audio is queued in encrypted storage', () async {
+    final dir = await Directory.systemTemp.createTemp('plm_voice_queue_');
+    addTearDown(() => dir.delete(recursive: true));
+    final queue = EncryptedAudioQueue(
+      root: dir,
+      cipher: VaultCipher('00' * 32),
+    );
+    final raw = [82, 73, 70, 70, 1, 2, 3, 4, 5, 6, 7, 8];
+    final wav = File(p.join(dir.path, 'voice.wav'));
+    await wav.writeAsBytes(raw);
+
+    final item = await queue.enqueue(wav.path, context: 'journal');
+    expect(await queue.pendingCount(), 1);
+    final encrypted = File(p.join(dir.path, 'audio', '${item.id}.enc'));
+    expect(await encrypted.readAsBytes(), isNot(equals(raw)));
+    final index = File(p.join(dir.path, 'index.enc'));
+    expect(
+      String.fromCharCodes(await index.readAsBytes()),
+      isNot(contains('journal')),
+    );
+
+    final outDir = Directory(p.join(dir.path, 'out'));
+    final restored = await queue.materialize(item, targetDir: outDir);
+    expect(await restored.readAsBytes(), raw);
+    await queue.remove(item.id);
+    expect(await queue.pendingCount(), 0);
+    expect(await encrypted.exists(), isFalse);
+  });
+
+  test('each intent has its own prompt and schema', () {
+    expect(IntentPrompts.ledger.systemPrompt, contains('LOAN_GIVEN'));
+    expect(IntentPrompts.reminder.systemPrompt, contains('repeat_rule'));
+    expect(IntentPrompts.journal.systemPrompt, contains('raw_transcript'));
+    expect(IntentPrompts.decision.systemPrompt, contains('options'));
+    expect(
+      IntentPrompts.forIntent(IntentType.journal).schema['required'],
+      contains('next_day_plan'),
+    );
+    expect(IntentRouter.parse('Aaj mood accha tha').intent, IntentType.journal);
+  });
+
+  test('reminder parser reads Hinglish and English dates and times', () {
+    final now = DateTime(2026, 12, 29, 10);
+
+    final tomorrow = ReminderParser.parse(
+      'Kal subah 8 baje doodh lana hai',
+      now: now,
+    );
+    expect(tomorrow.dueAt, DateTime(2026, 12, 30, 8));
+    expect(tomorrow.title, 'Doodh lana hai');
+    expect(tomorrow.repeatRule, 'none');
+    expect(tomorrow.isAlarm, isFalse);
+
+    final daily = ReminderParser.parse(
+      'Har din raat 9 baje dawai lena hai',
+      now: now,
+    );
+    expect(daily.repeatRule, 'daily');
+    expect(daily.dueAt, DateTime(2026, 12, 29, 21));
+    expect(daily.title, 'Dawai lena hai');
+
+    final english = ReminderParser.parse(
+      'Remind me to call Sagar tomorrow at 6 pm',
+      now: now,
+    );
+    expect(english.title, 'Call Sagar');
+    expect(english.dueAt, DateTime(2026, 12, 30, 18));
+
+    final dated = ReminderParser.parse(
+      'Ramesh ko 500 wapas karna yaad dilana 5 tarikh',
+      now: now,
+    );
+    expect(dated.title, contains('Ramesh ko 500 wapas karna'));
+    expect(dated.dueAt, DateTime(2027, 1, 5, 9));
+
+    final monthly = ReminderParser.parse(
+      'Har mahine ki 1 tarikh ko rent dena hai',
+      now: now,
+    );
+    expect(monthly.repeatRule, 'monthly');
+    expect(monthly.dueAt, DateTime(2027, 1, 1, 9));
+    expect(monthly.title, 'Rent dena hai');
+
+    expect(
+      IntentRouter.parse('Kal subah 8 baje doodh lana hai').intent,
+      IntentType.reminder,
+    );
+  });
+
+  test('reminder and alarm parser handles AksharSTT Devanagari and edge cases', () {
+    // 2026-12-29 is a Tuesday.
+    final now = DateTime(2026, 12, 29, 10, 15);
+
+    // Day words and time-of-day defaults.
+    expect(
+      ReminderParser.parse('kal shaam 6 baje gym', now: now).dueAt,
+      DateTime(2026, 12, 30, 18),
+    );
+    expect(
+      ReminderParser.parse('shaam 6 baje gym', now: now).dueAt,
+      DateTime(2026, 12, 29, 18),
+    );
+    expect(
+      ReminderParser.parse('kal shaam gym', now: now).dueAt,
+      DateTime(2026, 12, 30, 18),
+    );
+    expect(
+      ReminderParser.parse('shaam gym', now: now).dueAt,
+      DateTime(2026, 12, 29, 18),
+    );
+    expect(
+      ReminderParser.parse('8 baje paani bharna', now: now).dueAt,
+      DateTime(2026, 12, 30, 8),
+    );
+    expect(
+      ReminderParser.parse('parso subah 7 baje walk', now: now).dueAt,
+      DateTime(2026, 12, 31, 7),
+    );
+    expect(
+      ReminderParser.parse('raat 2 baje flight', now: now).dueAt,
+      DateTime(2026, 12, 30, 2),
+    );
+    expect(
+      ReminderParser.parse('raat 12 baje wish karna', now: now).dueAt,
+      DateTime(2026, 12, 30, 0),
+    );
+
+    // am/pm, colon, and spoken minutes.
+    expect(
+      ReminderParser.parse('Remind me at 6:30 pm to call', now: now).dueAt,
+      DateTime(2026, 12, 29, 18, 30),
+    );
+    expect(
+      ReminderParser.parse('remind me at 12:15 am to sleep', now: now).dueAt,
+      DateTime(2026, 12, 30, 0, 15),
+    );
+    expect(
+      ReminderParser.parse('call mom at six thirty pm', now: now).dueAt,
+      DateTime(2026, 12, 29, 18, 30),
+    );
+
+    // Hindi fractions (exact math: paune 9 = 8:45, saade 7 = 7:30, sawa 10 = 10:15).
+    expect(
+      ReminderParser.parse('subah saade 7 baje jaagna', now: now).dueAt,
+      DateTime(2026, 12, 30, 7, 30),
+    );
+    expect(
+      ReminderParser.parse('raat paune 9 baje milna', now: now).dueAt,
+      DateTime(2026, 12, 29, 20, 45),
+    );
+    // 10:15 is not after now (10:15), so with no day word it schedules tomorrow.
+    expect(
+      ReminderParser.parse('sawa 10 baje meeting', now: now).dueAt,
+      DateTime(2026, 12, 30, 10, 15),
+    );
+    expect(
+      ReminderParser.parse('dopahar dedh baje lunch', now: now).dueAt,
+      DateTime(2026, 12, 29, 13, 30),
+    );
+    expect(
+      ReminderParser.parse('dhai baje tea', now: now).dueAt,
+      DateTime(2026, 12, 30, 2, 30),
+    );
+
+    // Weekdays, numeric dates, ISO dates, named months, and ordinals.
+    expect(
+      ReminderParser.parse('Monday ko 5 baje meeting', now: now).dueAt,
+      DateTime(2027, 1, 4, 5),
+    );
+    expect(
+      ReminderParser.parse('5 tarikh ko bhetna', now: now).dueAt,
+      DateTime(2027, 1, 5, 9),
+    );
+    expect(
+      ReminderParser.parse('5/1 bhetna', now: now).dueAt,
+      DateTime(2027, 1, 5, 9),
+    );
+    expect(
+      ReminderParser.parse('2027-01-15 doctor visit', now: now).dueAt,
+      DateTime(2027, 1, 15, 9),
+    );
+    expect(
+      ReminderParser.parse('on 15 jan at 4 pm dentist', now: now).dueAt,
+      DateTime(2027, 1, 15, 16),
+    );
+    expect(
+      ReminderParser.parse('Jan 5 2027 renew plan', now: now).dueAt,
+      DateTime(2027, 1, 5, 9),
+    );
+    expect(
+      ReminderParser.parse('aaj ka kaam', now: now).dueAt,
+      DateTime(2026, 12, 29, 9),
+    );
+
+    // Relative durations.
+    expect(
+      ReminderParser.parse('in 10 minutes turn off gas', now: now).dueAt,
+      DateTime(2026, 12, 29, 10, 25),
+    );
+    expect(
+      ReminderParser.parse('10 minute baad gas band karna', now: now).dueAt,
+      DateTime(2026, 12, 29, 10, 25),
+    );
+    expect(
+      ReminderParser.parse('aadhe ghante baad call', now: now).dueAt,
+      DateTime(2026, 12, 29, 10, 45),
+    );
+    expect(
+      ReminderParser.parse('in half an hour check oven', now: now).dueAt,
+      DateTime(2026, 12, 29, 10, 45),
+    );
+
+    // Alarms.
+    final alarm = ReminderParser.parse(
+      'Subah 6 baje ka alarm lagao',
+      now: now,
+    );
+    expect(alarm.isAlarm, isTrue);
+    expect(alarm.dueAt, DateTime(2026, 12, 30, 6));
+    expect(alarm.title, 'Alarm');
+
+    final wakeAlarm = ReminderParser.parse(
+      'wake me up at 6:30 am',
+      now: now,
+    );
+    expect(wakeAlarm.isAlarm, isTrue);
+    expect(wakeAlarm.dueAt, DateTime(2026, 12, 30, 6, 30));
+
+    // AksharSTT Devanagari + mixed Hinglish word-number transcripts!
+    final akshar1 = ReminderParser.parse('कल सुबह आठ बजे दूध लाना है', now: now);
+    expect(akshar1.dueAt, DateTime(2026, 12, 30, 8));
+    expect(akshar1.title, 'दूध लाना है');
+    expect(
+      IntentRouter.parse('कल सुबह आठ बजे दूध लाना है').intent,
+      IntentType.reminder,
+    );
+
+    final akshar2 = ReminderParser.parse(
+      'हर दिन रात नौ बजे दवाई लेना है',
+      now: now,
+    );
+    expect(akshar2.repeatRule, 'daily');
+    expect(akshar2.dueAt, DateTime(2026, 12, 29, 21));
+    expect(akshar2.title, 'दवाई लेना है');
+
+    final aksharAlarm = ReminderParser.parse(
+      'सुबह साढ़े छह बजे अलार्म लगाओ',
+      now: now,
+    );
+    expect(aksharAlarm.isAlarm, isTrue);
+    expect(aksharAlarm.dueAt, DateTime(2026, 12, 30, 6, 30));
+    expect(
+      IntentRouter.parse('सुबह साढ़े छह बजे अलार्म लगाओ').intent,
+      IntentType.reminder,
+    );
+
+    final aksharPaune = ReminderParser.parse('पौने नौ बजे meeting है', now: now);
+    expect(aksharPaune.dueAt, DateTime(2026, 12, 30, 8, 45));
+
+    final aksharDur = ReminderParser.parse(
+      'दस मिनट बाद पानी बंद करना',
+      now: now,
+    );
+    expect(aksharDur.dueAt, DateTime(2026, 12, 29, 10, 25));
+    expect(
+      IntentRouter.parse('दस मिनट बाद पानी बंद करना').intent,
+      IntentType.reminder,
+    );
+
+    final aksharHalf = ReminderParser.parse('आधे घंटे बाद call करना', now: now);
+    expect(aksharHalf.dueAt, DateTime(2026, 12, 29, 10, 45));
+
+    final aksharBajkar = ReminderParser.parse(
+      'आठ बजकर पंद्रह मिनट पर निकलना है',
+      now: now,
+    );
+    expect(aksharBajkar.dueAt, DateTime(2026, 12, 30, 8, 15));
+
+    final aksharMonthly = ReminderParser.parse(
+      'हर महीने की एक तारीख को rent देना है',
+      now: now,
+    );
+    expect(aksharMonthly.repeatRule, 'monthly');
+    expect(aksharMonthly.dueAt, DateTime(2027, 1, 1, 9));
+    expect(aksharMonthly.title, 'Rent देना है');
+
+    // Repeat rules survive with a date/time.
+    final weekly = ReminderParser.parse('har hafta shaam 7 baje khana', now: now);
+    expect(weekly.repeatRule, 'weekly');
+    expect(weekly.dueAt, DateTime(2026, 12, 29, 19));
+    expect(weekly.title, 'Khana');
+
+    final harSubah = ReminderParser.parse('har subah 6 baje yoga', now: now);
+    expect(harSubah.repeatRule, 'daily');
+    expect(harSubah.dueAt, DateTime(2026, 12, 30, 6));
+    expect(harSubah.title, 'Yoga');
+
+    // Qwen reminder JSON mapping.
+    final qwenRem = QwenIntentFallback.parseReminderJson({
+      'title': 'Call Sagar',
+      'due_at': 'tomorrow 18:00',
+      'repeat_rule': 'none',
+      'confidence': 0.95,
+    }, now: now);
+    expect(qwenRem?.title, 'Call Sagar');
+    expect(qwenRem?.dueAt, DateTime(2026, 12, 30, 18));
+    expect(qwenRem?.repeatRule, 'none');
+  });
+
   test('model loads once and unloads on dispose', () async {
     var loads = 0, unloads = 0;
     final model = LazyModel<int>(
@@ -299,4 +713,58 @@ void main() {
     await model.dispose();
     expect([loads, unloads], [1, 1]);
   });
+}
+
+class _FakeAkshar implements AksharTranscriber {
+  const _FakeAkshar(this.text);
+
+  final String text;
+
+  @override
+  Future<String> transcribe(
+    String wavPath, {
+    required String modelPath,
+    required String language,
+  }) async => text;
+}
+
+class _FailingAkshar implements AksharTranscriber {
+  const _FailingAkshar();
+
+  @override
+  Future<String> transcribe(
+    String wavPath, {
+    required String modelPath,
+    required String language,
+  }) async {
+    throw Exception('AksharSTT model failed');
+  }
+}
+
+class _FailingWhisper implements WhisperTranscriber {
+  const _FailingWhisper();
+
+  @override
+  Future<String> transcribe(
+    String wavPath, {
+    required String modelPath,
+    required WhisperModelConfig config,
+    required String language,
+  }) async {
+    throw Exception('Whisper model failed');
+  }
+}
+
+class _FakeWhisper implements WhisperTranscriber {
+  const _FakeWhisper(this.text);
+
+  final String text;
+
+  @override
+  Future<String> transcribe(
+    String wavPath, {
+    required String modelPath,
+    required WhisperModelConfig config,
+    required String language,
+  }) async => text;
 }
