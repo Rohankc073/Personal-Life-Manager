@@ -9,7 +9,18 @@ import 'package:path_provider/path_provider.dart';
 
 import '../voice/lazy_model.dart';
 import 'intent_router.dart';
+import 'model_compatibility.dart';
 import 'model_config.dart';
+
+/// Thrown when no offline model is installed for this device.
+class OfflineModelMissingException implements Exception {
+  const OfflineModelMissingException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
 
 /// Implement this to plug in a cloud or on-device model later.
 /// Return null when the model cannot help. A cloud implementation must
@@ -44,6 +55,9 @@ class SmartIntentParser {
     ParsedIntent? ai;
     try {
       ai = await fallback.parse(input).timeout(timeout);
+    } on OfflineModelMissingException {
+      // Let the UI tell the user to install the model for this device.
+      rethrow;
     } catch (_) {
       // Offline, slow or broken model: keep the rule result.
       return rules;
@@ -52,12 +66,13 @@ class SmartIntentParser {
     if (ai.intent != IntentType.ledger) return rules;
 
     if (forceFallback) {
-      // The user asked for AI help, so let the model correct local mistakes.
+      // The parser handles normal sentences. The model only fills gaps, so a
+      // clear rule result such as lena or dena cannot be flipped by the model.
       return ParsedIntent(
         ai.intent,
-        amountPaise: ai.amountPaise ?? rules.amountPaise,
-        contactName: ai.contactName ?? rules.contactName,
-        entryType: ai.entryType ?? rules.entryType,
+        amountPaise: rules.amountPaise ?? ai.amountPaise,
+        contactName: rules.contactName ?? ai.contactName,
+        entryType: rules.entryType ?? ai.entryType,
       );
     }
 
@@ -75,15 +90,12 @@ class SmartIntentParser {
 
 /// On-device intent fallback backed by a GGUF model through llama.cpp.
 ///
-/// The default is Qwen3 1.7B Q4_K_M (~1.1 GB), which fits 6 GB phones much
-/// better than the 4B Hindi model. The model is loaded lazily, kept for a
-/// short idle time, and freed when the capture sheet closes.
+/// Models are installed with the app by the install helper, not downloaded
+/// inside the app. The app reads the device OS version and RAM, chooses a
+/// compatible model file, keeps the engine for a short idle time, and frees it
+/// when the capture sheet closes.
 class QwenIntentFallback implements IntentFallback {
-  QwenIntentFallback({
-    this.localModelPath,
-    this.useGpu = false,
-    this.config = defaultLocalModel,
-  }) {
+  QwenIntentFallback({this.localModelPath, this.useGpu = false, this.config}) {
     _model = LazyModel<LlamaEngine>(
       load: _load,
       unload: (engine) => engine.dispose(),
@@ -91,78 +103,130 @@ class QwenIntentFallback implements IntentFallback {
     );
   }
 
-  /// Optional local file path. If null, the app checks the app's external
-  /// files folder first, then downloads from Hugging Face on first use.
+  /// Optional explicit local file path. If null, the app chooses a compatible
+  /// installed model from the device's OS version and RAM.
   final String? localModelPath;
 
   /// CPU is the safest default on Android. Set true to try the phone GPU.
   final bool useGpu;
 
-  /// Model repository and file. See `model_config.dart` to switch models.
-  final LocalModelConfig config;
+  /// Optional forced model config. If null, device compatibility selects one.
+  final LocalModelConfig? config;
 
   late final LazyModel<LlamaEngine> _model;
-  ModelDownloadCancelToken? _cancelToken;
-
-  /// Reports download fraction, received bytes and optional total bytes.
-  void Function(double fraction, int receivedBytes, int? totalBytes)?
-  onDownloadProgress;
 
   Future<void> dispose() => release();
 
-  /// Frees the engine and stops any download in progress.
+  /// Frees the loaded model engine.
   Future<void> release() async {
-    _cancelToken?.cancel();
-    _cancelToken = null;
     await _model.dispose();
   }
 
-  /// Cancels only the model download. A partial file stays on disk, so the
-  /// next attempt resumes with HTTP Range instead of starting from zero.
-  void cancelDownload() {
-    _cancelToken?.cancel();
-  }
-
   static const _systemPrompt = '''
-You are an offline intent parser for a personal money ledger app for Hindi,
-Hinglish and English sentences. Reply with JSON only.
+You are a strict financial transaction parser for a personal khata ledger app.
+Understand only Hindi, Hinglish and English. The user may mix languages and
+scripts in one sentence.
+Return ONLY one valid JSON object. No markdown. No explanation. Do not think
+step by step.
+
+Direction:
+- LENA: someone owes the user money; the user should receive money.
+- DENA: the user owes someone money; the user should pay money.
+- NONE: expense or income with no person debt.
+- UNCLEAR: direction is ambiguous.
+
+Transaction type:
+- LOAN_GIVEN: user gave or lent money to a person. Direction LENA.
+- LOAN_RECEIVED: user took or borrowed money from a person, or holds that
+  person's money. Direction DENA.
+- REPAYMENT_RECEIVED: a person returned or paid back money to the user.
+  Direction LENA.
+- REPAYMENT_PAID: user returned or paid back money to a person. Direction DENA.
+- EXPENSE: user spent money on goods or services. Direction NONE.
+- INCOME: user received salary, gift or other income, not a loan or repayment.
+  Direction NONE.
+- UNCLEAR: not a clear financial transaction, or ambiguous.
 
 Rules:
-- intent: "ledger" when the sentence is about lending, borrowing, repaying,
-  owing, or spending money; "reminder" for a future task or alarm; "decision"
-  for choosing between options; "journal" for a day narration or anything else.
-- entry_type: "lena" when the user gave/lent money to someone (that person
-  should return it); "dena" when the user took/borrowed money from someone or
-  owes them; "expense" for spending; "none" when unclear.
-- amount_paise: integer amount in paise (rupees * 100), or -1 if no amount.
-- contact_name: person or shop name, or "" if none.
-- Never invent an amount or a name that is not in the sentence.
+1. Decide who owes whom from the words: maine/mene/ne, ko, se/from,
+   diya/liya, wapas/lauta, udhaar/loan.
+2. Do not classify only by money entering or leaving the wallet.
+3. Distinguish loans, repayments, expenses and income.
+4. Never invent a person or amount. Use null if missing.
+5. amount is in rupees as a number (for example 500 or 12.5), not paise.
+   Convert word amounts: sau=100, do sau=200, hazaar=1000, lakh=100000.
+6. person is the other person's or shop's name only. Use null for I, me,
+   mujhe, mere, or when no person is named.
+7. If direction or type is ambiguous, use UNCLEAR and confidence below 0.5.
+8. Do not explain your reasoning.
+
+Examples:
+"Sagar ne 50 rupaya wapas kardiya" -> {"person":"Sagar","amount":50,"direction":"LENA","transaction_type":"REPAYMENT_RECEIVED","confidence":0.95}
+"Bikas ke 100 rupaya mere paas hain" -> {"person":"Bikas","amount":100,"direction":"DENA","transaction_type":"LOAN_RECEIVED","confidence":0.9}
+"Maine Rahul ko 500 diye" -> {"person":"Rahul","amount":500,"direction":"LENA","transaction_type":"LOAN_GIVEN","confidence":0.95}
+"Maine Amit se 200 liye" -> {"person":"Amit","amount":200,"direction":"DENA","transaction_type":"LOAN_RECEIVED","confidence":0.95}
+"Maine Ramesh ko 500 wapas diya" -> {"person":"Ramesh","amount":500,"direction":"DENA","transaction_type":"REPAYMENT_PAID","confidence":0.95}
+"Ramesh ne mujhe 500 diye" -> {"person":"Ramesh","amount":500,"direction":"DENA","transaction_type":"LOAN_RECEIVED","confidence":0.9}
+"Chai 20" -> {"person":null,"amount":20,"direction":"NONE","transaction_type":"EXPENSE","confidence":0.95}
+"Salary 20000 mili" -> {"person":null,"amount":20000,"direction":"NONE","transaction_type":"INCOME","confidence":0.9}
 ''';
 
   static const _schema = <String, dynamic>{
     'type': 'object',
     'properties': {
-      'intent': {
-        'type': 'string',
-        'enum': ['ledger', 'reminder', 'journal', 'decision'],
+      'person': {
+        'type': ['string', 'null'],
       },
-      'entry_type': {
-        'type': 'string',
-        'enum': ['lena', 'dena', 'expense', 'none'],
+      'amount': {
+        'type': ['number', 'null'],
       },
-      'amount_paise': {'type': 'integer', 'minimum': -1},
-      'contact_name': {'type': 'string', 'maxLength': 80},
+      'direction': {
+        'type': 'string',
+        'enum': ['LENA', 'DENA', 'NONE', 'UNCLEAR'],
+      },
+      'transaction_type': {
+        'type': 'string',
+        'enum': [
+          'LOAN_GIVEN',
+          'LOAN_RECEIVED',
+          'REPAYMENT_RECEIVED',
+          'REPAYMENT_PAID',
+          'EXPENSE',
+          'INCOME',
+          'UNCLEAR',
+        ],
+      },
+      'confidence': {'type': 'number'},
     },
-    'required': ['intent', 'entry_type', 'amount_paise', 'contact_name'],
+    'required': [
+      'person',
+      'amount',
+      'direction',
+      'transaction_type',
+      'confidence',
+    ],
     'additionalProperties': false,
   };
 
-  Future<({ModelSource source, ModelLoadOptions? download})> _resolve(
-    ModelDownloadCancelToken token,
-  ) async {
+  Future<String> _resolveLocalPath() async {
     final explicit = localModelPath;
-    if (explicit != null && File(explicit).existsSync()) {
-      return (source: ModelSource.path(explicit), download: null);
+    if (explicit != null) {
+      final file = File(explicit);
+      if (!await file.exists()) {
+        throw OfflineModelMissingException(
+          'Offline model not found at $explicit',
+        );
+      }
+      return file.path;
+    }
+
+    final profile = await readDeviceProfile();
+    final models = config != null ? [config!] : compatibleModelsFor(profile);
+    if (models.isEmpty) {
+      throw OfflineModelMissingException(
+        'No compatible offline AI model for ${profile.osName} '
+        '${profile.osVersion} with this RAM and CPU.',
+      );
     }
 
     Directory? external;
@@ -171,67 +235,51 @@ Rules:
     } catch (_) {
       // Not on Android, or the folder is unavailable.
     }
+    final support = await getApplicationSupportDirectory();
+    final roots = <Directory>[?external, support];
 
-    if (external != null) {
-      // Lets you push the model to the phone without a download:
-      // adb push Qwen3-1.7B-Q4_K_M.gguf \
-      //   /sdcard/Android/data/com.anmolkhatiwada.personal_life_manager/files/models/
-      final manual = File(p.join(external.path, 'models', config.modelFile));
-      if (await manual.exists()) {
-        return (source: ModelSource.path(manual.path), download: null);
+    for (final model in models) {
+      for (final root in roots) {
+        final file = File(p.join(root.path, 'models', model.modelFile));
+        if (!await file.exists()) continue;
+        final size = await file.length();
+        if (size != model.exactBytes) {
+          throw OfflineModelMissingException(
+            'The installed ${model.label} model is incomplete '
+            '($size of ${model.exactBytes} bytes). Re-run the install helper.',
+          );
+        }
+        return file.path;
       }
     }
 
-    final root = external ?? await getApplicationSupportDirectory();
-    return (
-      source: ModelSource.huggingFace(
-        repoId: config.repoId,
-        filePath: config.modelFile,
-      ),
-      download: ModelLoadOptions(
-        cacheDirectory: p.join(root.path, 'models', 'llamadart'),
-        resume: true,
-        maxRetries: 5,
-        cancelToken: token,
-      ),
+    throw const OfflineModelMissingException(
+      'No offline AI model is installed on this phone. '
+      'Run the install helper, then try again.',
     );
   }
 
   Future<LlamaEngine> _load() async {
-    final token = ModelDownloadCancelToken();
-    _cancelToken = token;
-    try {
-      final resolved = await _resolve(token);
-      final threads = math.min(4, math.max(1, Platform.numberOfProcessors));
+    final path = await _resolveLocalPath();
+    final threads = math.min(4, math.max(1, Platform.numberOfProcessors));
 
-      final engine = await LlamaEngine.load(
-        LlamaModel(resolved.source),
-        params: ModelParams(
-          // A short prompt and a small JSON reply need little context. Smaller
-          // context and batch sizes reduce RAM and speed up prompt processing.
-          contextSize: 1024,
-          batchSize: 256,
-          numberOfThreads: threads,
-          numberOfThreadsBatch: threads,
-          device: useGpu ? ComputeDevice.gpu : ComputeDevice.cpu,
-          gpuLayers: useGpu ? -1 : 0,
-          // mmap lets Android reclaim model pages when memory is tight.
-          useMmap: true,
-          useMlock: false,
-        ),
-        download: resolved.download ?? ModelLoadOptions.defaults,
-        onProgress: (progress) {
-          onDownloadProgress?.call(
-            progress.fraction ?? 0,
-            progress.receivedBytes,
-            progress.totalBytes,
-          );
-        },
-      );
-      return engine;
-    } finally {
-      if (identical(_cancelToken, token)) _cancelToken = null;
-    }
+    return LlamaEngine.load(
+      LlamaModel(ModelSource.path(path)),
+      params: ModelParams(
+        // A short prompt and a small JSON reply need little context. Smaller
+        // context and batch sizes reduce RAM and speed up prompt processing.
+        contextSize: 1024,
+        batchSize: 256,
+        numberOfThreads: threads,
+        numberOfThreadsBatch: threads,
+        device: useGpu ? ComputeDevice.gpu : ComputeDevice.cpu,
+        gpuLayers: useGpu ? -1 : 0,
+        // mmap lets Android reclaim model pages when memory is tight.
+        useMmap: true,
+        useMlock: false,
+      ),
+      download: ModelLoadOptions.defaults,
+    );
   }
 
   @override
@@ -270,7 +318,7 @@ Rules:
             .text();
         json = _extractJson(text);
       }
-      return _toParsed(json);
+      return parseJson(json);
     });
   }
 
@@ -287,33 +335,69 @@ Rules:
     }
   }
 
-  static ParsedIntent? _toParsed(Map<String, dynamic>? json) {
+  /// Maps the strict model JSON to a [ParsedIntent] for the khata card.
+  /// The model returns amount in rupees; the app stores paise.
+  static ParsedIntent? parseJson(Map<String, dynamic>? json) {
     if (json == null) return null;
-    final intent = switch (json['intent']) {
-      'ledger' => IntentType.ledger,
-      'reminder' => IntentType.reminder,
-      'decision' => IntentType.decision,
-      'journal' => IntentType.journal,
-      _ => null,
-    };
-    if (intent == null) return null;
 
-    final rawAmount = json['amount_paise'];
-    final amount = rawAmount is num ? rawAmount.toInt() : int.tryParse('$rawAmount');
-    final rawContact = json['contact_name'];
-    final contact = rawContact is String ? rawContact.trim() : null;
-    final type = switch (json['entry_type']) {
-      'lena' => EntryType.lena,
-      'dena' => EntryType.dena,
-      'expense' => EntryType.expense,
-      _ => null,
-    };
+    String text(Object? value) =>
+        value is String ? value.trim().toUpperCase() : '';
+
+    final direction = text(json['direction']);
+    final transactionType = text(json['transaction_type']);
+    if (direction == 'UNCLEAR' || transactionType == 'UNCLEAR') return null;
+
+    final rawAmount = json['amount'];
+    double? rupees;
+    if (rawAmount is num) {
+      rupees = rawAmount.toDouble();
+    } else if (rawAmount is String) {
+      rupees = double.tryParse(
+        rawAmount.trim().replaceAll(',', '').replaceAll('₹', ''),
+      );
+    }
+    final amountPaise = rupees != null && rupees > 0
+        ? (rupees * 100).round()
+        : null;
+
+    final rawPerson = json['person'];
+    var person = rawPerson is String ? rawPerson.trim() : null;
+    if (person != null &&
+        (person.isEmpty || person.toLowerCase() == 'null')) {
+      person = null;
+    }
+
+    // The app ledger has lena (receivable) and dena (payable) entries only.
+    // A repayment received reduces a receivable (dena entry) and a repayment
+    // paid reduces a payable (lena entry).
+    EntryType? entryType;
+    switch (transactionType) {
+      case 'LOAN_GIVEN':
+      case 'REPAYMENT_PAID':
+        entryType = EntryType.lena;
+      case 'LOAN_RECEIVED':
+      case 'REPAYMENT_RECEIVED':
+        entryType = EntryType.dena;
+      case 'EXPENSE':
+        entryType = EntryType.expense;
+      case 'INCOME':
+        // No income entry type exists yet. Let the user choose on the card.
+        entryType = null;
+      default:
+        if (direction == 'LENA') {
+          entryType = EntryType.lena;
+        } else if (direction == 'DENA') {
+          entryType = EntryType.dena;
+        } else {
+          return null;
+        }
+    }
 
     return ParsedIntent(
-      intent,
-      amountPaise: amount != null && amount > 0 ? amount : null,
-      contactName: contact == null || contact.isEmpty ? null : contact,
-      entryType: type,
+      IntentType.ledger,
+      amountPaise: amountPaise,
+      contactName: person,
+      entryType: entryType,
     );
   }
 }

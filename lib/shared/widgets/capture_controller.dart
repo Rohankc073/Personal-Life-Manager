@@ -20,9 +20,6 @@ class CaptureState {
     this.isSaving = false,
     this.saved = false,
     this.error,
-    this.downloadProgress,
-    this.downloadReceivedBytes = 0,
-    this.downloadTotalBytes,
   });
 
   final String inputText;
@@ -36,9 +33,6 @@ class CaptureState {
   final bool isSaving;
   final bool saved;
   final String? error;
-  final double? downloadProgress;
-  final int downloadReceivedBytes;
-  final int? downloadTotalBytes;
 
   int? get amountPaise => parsePaise(amountText);
 
@@ -52,13 +46,6 @@ class CaptureState {
       entryType != null &&
       !isSaving &&
       !saved;
-
-  bool get isDownloading =>
-      isAskingAi &&
-      downloadProgress != null &&
-      downloadProgress! < 0.999 &&
-      (downloadTotalBytes == null ||
-          downloadReceivedBytes < (downloadTotalBytes ?? 0));
 
   bool get isBusy => isAskingAi || isSaving;
 
@@ -76,9 +63,6 @@ class CaptureState {
     bool? isSaving,
     bool? saved,
     Object? error = _unset,
-    Object? downloadProgress = _unset,
-    int? downloadReceivedBytes,
-    Object? downloadTotalBytes = _unset,
   }) {
     return CaptureState(
       inputText: inputText ?? this.inputText,
@@ -94,14 +78,6 @@ class CaptureState {
       isSaving: isSaving ?? this.isSaving,
       saved: saved ?? this.saved,
       error: identical(error, _unset) ? this.error : error as String?,
-      downloadProgress: identical(downloadProgress, _unset)
-          ? this.downloadProgress
-          : downloadProgress as double?,
-      downloadReceivedBytes:
-          downloadReceivedBytes ?? this.downloadReceivedBytes,
-      downloadTotalBytes: identical(downloadTotalBytes, _unset)
-          ? this.downloadTotalBytes
-          : downloadTotalBytes as int?,
     );
   }
 }
@@ -115,14 +91,10 @@ class CaptureController extends Notifier<CaptureState> {
     _fallback = ref.watch(qwenIntentFallbackProvider);
     ref.onDispose(() {
       final fallback = _fallback;
-      if (fallback == null) return;
-      if (_aiInFlight) {
-        // Do not dispose the engine while generation is running. Cancelling
-        // the download is safe; the idle timer frees the engine after use.
-        fallback.cancelDownload();
-      } else {
-        unawaited(fallback.release());
-      }
+      if (fallback == null || _aiInFlight) return;
+      // Do not dispose the engine while generation is running. The idle timer
+      // frees it after use.
+      unawaited(fallback.release());
     });
     return const CaptureState();
   }
@@ -162,38 +134,18 @@ class CaptureController extends Notifier<CaptureState> {
     state = state.copyWith(entryType: type, error: null);
   }
 
-  void cancelDownload() {
-    _fallback?.cancelDownload();
-  }
-
   Future<void> askAi() async {
     if (state.isBusy || state.inputText.trim().isEmpty) return;
     final input = state.inputText.trim();
     final fallback = ref.read(qwenIntentFallbackProvider);
 
-    state = state.copyWith(
-      isAskingAi: true,
-      error: null,
-      downloadProgress: null,
-      downloadReceivedBytes: 0,
-      downloadTotalBytes: null,
-    );
-
-    fallback.onDownloadProgress = (fraction, receivedBytes, totalBytes) {
-      if (!ref.mounted) return;
-      state = state.copyWith(
-        downloadProgress: fraction,
-        downloadReceivedBytes: receivedBytes,
-        downloadTotalBytes: totalBytes,
-      );
-    };
+    state = state.copyWith(isAskingAi: true, error: null);
 
     _aiInFlight = true;
     try {
       final parser = SmartIntentParser(
         fallback: fallback,
-        // Long enough for a slow first download; the cancel button can stop it.
-        timeout: const Duration(minutes: 20),
+        timeout: const Duration(seconds: 60),
       );
       final result = await parser.parse(input, forceFallback: true);
       if (!ref.mounted) return;
@@ -207,23 +159,18 @@ class CaptureController extends Notifier<CaptureState> {
         entryType: result.entryType ?? state.entryType,
         needsHelp: result.needsHelp,
         isAskingAi: false,
-        downloadProgress: null,
-        downloadReceivedBytes: 0,
-        downloadTotalBytes: null,
         error: null,
       );
-    } catch (_) {
+    } catch (error) {
       if (!ref.mounted) return;
       state = state.copyWith(
         isAskingAi: false,
-        downloadProgress: null,
-        downloadReceivedBytes: 0,
-        downloadTotalBytes: null,
-        error: 'AI could not parse this. Check the fields and save by hand.',
+        error: error is OfflineModelMissingException
+            ? error.message
+            : 'AI could not parse this. Check the fields and save by hand.',
       );
     } finally {
       _aiInFlight = false;
-      fallback.onDownloadProgress = null;
     }
   }
 

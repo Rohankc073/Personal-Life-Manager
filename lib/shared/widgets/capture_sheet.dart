@@ -136,28 +136,16 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
           ],
           if (state.inputText.trim().isNotEmpty) ...[
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: canUseAi ? notifier.askAi : null,
-                  icon: state.isAskingAi
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.smart_toy_outlined),
-                  label: Text(_aiLabel(state)),
-                ),
-                if (state.isDownloading)
-                  TextButton(
-                    onPressed: notifier.cancelDownload,
-                    child: const Text('Cancel download'),
-                  ),
-              ],
+            OutlinedButton.icon(
+              onPressed: canUseAi ? notifier.askAi : null,
+              icon: state.isAskingAi
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.smart_toy_outlined),
+              label: Text(_aiLabel(state)),
             ),
           ],
           const SizedBox(height: 12),
@@ -184,24 +172,8 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
   }
 
   static String _aiLabel(CaptureState state) {
-    if (!state.isAskingAi) return 'Ask Qwen AI (offline)';
-    if (state.isDownloading) {
-      final pct = state.downloadProgress == null
-          ? ''
-          : ' ${(state.downloadProgress! * 100).round()}%';
-      final total = state.downloadTotalBytes;
-      final bytes = total != null
-          ? ' (${_mb(state.downloadReceivedBytes)} / ${_mb(total)})'
-          : (state.downloadReceivedBytes > 0
-                ? ' (${_mb(state.downloadReceivedBytes)})'
-                : '');
-      return 'Downloading model$pct$bytes';
-    }
-    return 'Qwen soch raha hai...';
-  }
-
-  static String _mb(int bytes) {
-    final value = bytes / (1024 * 1024);
-    return '${value.toStringAsFixed(value >= 100 ? 0 : 1)} MB';
+    return state.isAskingAi
+        ? 'Qwen soch raha hai...'
+        : 'Ask Qwen AI (offline)';
   }
 }
