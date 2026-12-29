@@ -50,6 +50,9 @@ app.*.map.json
 /android/build/
 *.hprof
 
+# Downloaded third-party prebuilt native runtime libraries
+/third_party/cactus/
+
 # Widget Preview related
 .widget_preview/
 devtools_options.yaml

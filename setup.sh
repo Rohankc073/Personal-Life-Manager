@@ -15,7 +15,7 @@ flutter pub add flutter_riverpod go_router \
   flutter_secure_storage local_auth cryptography \
   flutter_local_notifications timezone flutter_timezone \
   google_mlkit_text_recognition image_picker device_info_plus \
-  record sherpa_onnx \
+  record ffi sherpa_onnx whisper_ggml \
   uuid intl connectivity_plus fl_chart share_plus
 flutter pub add dev:drift_dev dev:build_runner
 
