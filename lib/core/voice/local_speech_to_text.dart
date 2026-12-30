@@ -6,8 +6,10 @@ import 'package:path_provider/path_provider.dart';
 
 import '../ai/model_compatibility.dart';
 import 'akshar_stt.dart';
+import 'devanagari_romanizer.dart';
 import 'speech_to_text.dart';
 import 'stt_model_config.dart';
+import 'stt_preferences.dart';
 import 'whisper_stt.dart';
 
 class SpeechModelUnavailableException implements Exception {
@@ -140,12 +142,24 @@ class LocalSpeechToText implements SpeechToText {
   Future<SpeechTranscript> transcribeDetailed(
     String wavPath, {
     String language = 'auto',
+    SttOutputScript outputScript = SttOutputScript.mixed,
   }) async {
     final models = await _resolver();
     if (models.isEmpty) {
       throw const SpeechModelUnavailableException(
         'No offline speech model is installed. Run the speech model helper.',
       );
+    }
+
+    String formatText(String raw) {
+      final clean = raw.trim();
+      if (clean.isEmpty) return '';
+      if (outputScript == SttOutputScript.roman) {
+        return DevanagariRomanizer.transliterate(clean)
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+      }
+      return clean;
     }
 
     Object? lastError;
@@ -159,10 +173,10 @@ class LocalSpeechToText implements SpeechToText {
           modelPath: item.path,
           language: language,
         );
-        final clean = text.trim();
-        if (clean.isNotEmpty) {
+        final formatted = formatText(text);
+        if (formatted.isNotEmpty) {
           return SpeechTranscript(
-            text: clean,
+            text: formatted,
             engine: SttEngine.akshar,
             modelLabel: item.config.label,
           );
@@ -181,10 +195,10 @@ class LocalSpeechToText implements SpeechToText {
           config: item.config,
           language: language,
         );
-        final clean = text.trim();
-        if (clean.isNotEmpty) {
+        final formatted = formatText(text);
+        if (formatted.isNotEmpty) {
           return SpeechTranscript(
-            text: clean,
+            text: formatted,
             engine: SttEngine.whisper,
             modelLabel: item.config.label,
           );

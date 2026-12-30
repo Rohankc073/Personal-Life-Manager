@@ -11,9 +11,11 @@ import 'package:personal_life_manager/core/ai/model_config.dart';
 import 'package:personal_life_manager/core/encryption/vault_cipher.dart';
 import 'package:personal_life_manager/core/money/money.dart';
 import 'package:personal_life_manager/core/voice/akshar_stt.dart';
+import 'package:personal_life_manager/core/voice/devanagari_romanizer.dart';
 import 'package:personal_life_manager/core/voice/lazy_model.dart';
 import 'package:personal_life_manager/core/voice/local_speech_to_text.dart';
 import 'package:personal_life_manager/core/voice/stt_model_config.dart';
+import 'package:personal_life_manager/core/voice/stt_preferences.dart';
 import 'package:personal_life_manager/core/voice/voice_queue.dart';
 import 'package:personal_life_manager/core/voice/whisper_stt.dart';
 import 'package:personal_life_manager/features/decision_engine/domain/scorecard.dart';
@@ -700,6 +702,129 @@ void main() {
     expect(qwenRem?.title, 'Call Sagar');
     expect(qwenRem?.dueAt, DateTime(2026, 12, 30, 18));
     expect(qwenRem?.repeatRule, 'none');
+  });
+
+  test('STT Roman transliteration and script preference work offline', () async {
+    expect(
+      DevanagariRomanizer.transliterate('कल सुबह आठ बजे meeting है'),
+      'kal subah aath baje meeting hai',
+    );
+    expect(
+      DevanagariRomanizer.transliterate('रमेश को 500 रुपये दिए'),
+      'ramesh ko 500 rupaye diye',
+    );
+    expect(
+      DevanagariRomanizer.transliterate('workspace में पांच tabs हैं'),
+      'workspace mein paanch tabs hain',
+    );
+    expect(
+      DevanagariRomanizer.transliterate('Remind me to call Sagar tomorrow'),
+      'Remind me to call Sagar tomorrow',
+    );
+
+    final stt = LocalSpeechToText(
+      akshar: const _FakeAkshar('कल सुबह आठ बजे दूध लाना है'),
+      resolver: () async => const ResolvedSttModels(
+        akshar: [ResolvedAksharModel(aksharV4Model, '/akshar-v4.cact')],
+        whisper: [],
+      ),
+    );
+    final roman = await stt.transcribeDetailed(
+      'voice.wav',
+      outputScript: SttOutputScript.roman,
+    );
+    expect(roman.text, 'kal subah aath baje doodh lana hai');
+    final mixed = await stt.transcribeDetailed(
+      'voice.wav',
+      outputScript: SttOutputScript.mixed,
+    );
+    expect(mixed.text, 'कल सुबह आठ बजे दूध लाना है');
+
+    final tmp = await Directory.systemTemp.createTemp('plm_stt_prefs_');
+    addTearDown(() => tmp.delete(recursive: true));
+    final store = SttPreferencesStore(
+      fileOverride: File(p.join(tmp.path, 'stt_settings.json')),
+    );
+    expect((await store.load()).hasChosenScript, isFalse);
+    await store.save(
+      const SttSettings(
+        outputScript: SttOutputScript.mixed,
+        hasChosenScript: true,
+      ),
+    );
+    final loaded = await store.load();
+    expect(loaded.hasChosenScript, isTrue);
+    expect(loaded.outputScript, SttOutputScript.mixed);
+  });
+
+  test('alarm and reminder titles strip boilerplate cleanly', () {
+    final now = DateTime(2026, 12, 29, 10, 15);
+
+    expect(
+      ReminderParser.parse('Kal subah 6 baje uthne ka alarm lagao', now: now)
+          .title,
+      'Uthne',
+    );
+    expect(
+      ReminderParser.parse(
+        'Subah 6 baje gym jaane ke liye alarm lagao',
+        now: now,
+      ).title,
+      'Gym jaane',
+    );
+    expect(
+      ReminderParser.parse(
+        'Ek alarm laga do kal subah 6 baje yoga ka',
+        now: now,
+      ).title,
+      'Yoga',
+    );
+    expect(
+      ReminderParser.parse(
+        '7 baje office jaane ka reminder laga do',
+        now: now,
+      ).title,
+      'Office jaane',
+    );
+    expect(
+      ReminderParser.parse(
+        'Remind me tomorrow at 5 pm about electricity bill',
+        now: now,
+      ).title,
+      'Electricity bill',
+    );
+    expect(
+      ReminderParser.parse(
+        'Wake me up at 6:30 tomorrow for flight',
+        now: now,
+      ).title,
+      'Flight',
+    );
+    expect(
+      ReminderParser.parse(
+        'Set an alarm labeled college at 7 am',
+        now: now,
+      ).title,
+      'College',
+    );
+    expect(
+      ReminderParser.parse(
+        'Mujhe kal subah 8 baje doodh lene ka yaad dila dena',
+        now: now,
+      ).title,
+      'Doodh lene',
+    );
+    expect(
+      ReminderParser.parse(
+        'कल सुबह छह बजे जिम जाने के लिए अलार्म लगाओ',
+        now: now,
+      ).title,
+      'जिम जाने',
+    );
+    expect(
+      ReminderParser.parse('Subah 6 baje ka alarm lagao', now: now).title,
+      'Alarm',
+    );
   });
 
   test('model loads once and unloads on dispose', () async {

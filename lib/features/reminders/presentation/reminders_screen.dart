@@ -90,24 +90,53 @@ class RemindersScreen extends ConsumerWidget {
                             '${_formatDue(due)}'
                             '${reminder.repeatRule == null ? '' : ' · ${reminder.repeatRule}'}',
                           ),
-                          trailing: IconButton(
-                            tooltip: 'Delete reminder',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: () async {
-                              try {
-                                await service.delete(reminder.id);
-                              } catch (_) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Set in Clock app',
+                                icon: const Icon(Icons.alarm_add_outlined),
+                                onPressed: () async {
+                                  final messenger = ScaffoldMessenger.maybeOf(
+                                    context,
+                                  );
+                                  final res = await service.openInClockApp(
+                                    reminder,
+                                  );
+                                  messenger?.showSnackBar(
+                                    SnackBar(
                                       content: Text(
-                                        'Could not delete reminder.',
+                                        res.ok
+                                            ? 'Opened Clock alarm for ${reminder.title}.'
+                                            : (res.reason ??
+                                                  'Could not open Clock app.'),
                                       ),
                                     ),
                                   );
-                                }
-                              }
-                            },
+                                },
+                              ),
+                              IconButton(
+                                tooltip: 'Delete reminder',
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: () async {
+                                  try {
+                                    await service.delete(reminder.id);
+                                  } catch (_) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Could not delete reminder.',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                              ),
+                            ],
                           ),
                         );
                       },

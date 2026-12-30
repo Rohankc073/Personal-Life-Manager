@@ -1,3 +1,5 @@
+import '../nlp/text_normalizer.dart';
+
 /// All money is integer paise, so no floating-point rounding.
 String formatPaise(int paise) {
   final sign = paise < 0 ? '-' : '';
@@ -16,11 +18,9 @@ String formatPaise(int paise) {
 
 /// Parses "1500", "1,500.50" or Devanagari digits. Returns null if invalid.
 int? parsePaise(String input) {
-  const devanagari = '०१२३४५६७८९';
-  var text = input.replaceAll(',', '').replaceAll('₹', '').trim();
-  for (var i = 0; i < 10; i++) {
-    text = text.replaceAll(devanagari[i], '$i');
-  }
+  final text = TextNormalizer.toAsciiDigits(
+    input.replaceAll(',', '').replaceAll('₹', '').trim(),
+  );
   final match = RegExp(r'^(\d{1,12})(?:\.(\d{1,2}))?$').firstMatch(text);
   if (match == null) return null;
   return int.parse(match[1]!) * 100 +

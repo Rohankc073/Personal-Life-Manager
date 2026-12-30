@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'core/nlp/language_pack.dart';
 import 'core/notifications/notification_service.dart';
 import 'core/router/app_router.dart';
 import 'shared/theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await LanguagePack.loadFromAsset();
   await _ensureModelDirectories();
   final notifications = NotificationService();
   try {
