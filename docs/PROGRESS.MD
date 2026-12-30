@@ -1,6 +1,6 @@
 # Personal Life Manager: progress
 
-Last updated: 29 Dec 2026
+Last updated: 30 Dec 2026
 
 ## How to keep this file
 
@@ -25,15 +25,15 @@ Percentages count items, not effort. The unstarted items are often the harder on
 | Foundation | 2 | 6 | 1 | 9 | 22% |
 | Daily journal | 0 | 1 | 4 | 5 | 0% |
 | Voice and intent | 2 | 3 | 0 | 5 | 40% |
-| Ledger, reminders, vault | 1 | 7 | 3 | 11 | 9% |
+| Ledger, reminders, vault | 2 | 7 | 2 | 11 | 18% |
 | Decisions | 1 | 0 | 4 | 5 | 20% |
 | Sync and backend | 0 | 1 | 4 | 5 | 0% |
 | Release checks | 0 | 0 | 4 | 4 | 0% |
-| **MVP total** | **6** | **18** | **20** | **44** | **14%** |
+| **MVP total** | **7** | **18** | **19** | **44** | **16%** |
 
-**Current state:** Khata, local parsing, contact grouping with manual edits, and the offline Qwen fallback are written. The capture sheet is now voice-first: tapping the mic records a 16 kHz mono WAV, tries **AksharSTT v4** first (29.5 MB `.cact` via the native Cactus 4.2.2 C bridge, with Lite v4 20.4 MB option), then Whisper.cpp tiny/base as fallback. Vosk has been removed. If no speech model is available, the raw audio is queued in encrypted local storage. Journal entries now save from voice or optional typing, and ledger, reminder, journal and decision intents each have their own Qwen prompt. The reminder/alarm parser now matches the ledger parser's depth: Devanagari digits, word numbers (for AksharSTT output), Hindi time fractions (`saade`, `sawa`, `paune`, `dedh`, `dhai`), `bajkar`, relative durations (`in 10 minutes`, `10 minute baad`, `aadhe ghante baad`), named months, ordinals, weekdays, repeat rules, alarm detection, and Qwen fallback. One helper, `tool/install.sh`, handles Android and iOS, downloads the Cactus runtime library, and pushes the LLM, AksharSTT and Whisper models over USB.
+**Current state:** Khata, local parsing, contact grouping with manual edits, and the offline Qwen fallback are written. The capture sheet is voice-first: tapping the mic records a 16 kHz mono WAV, tries **AksharSTT v4** first (29.5 MB `.cact` via the native Cactus 4.2.2 C bridge, with Lite v4 20.4 MB option), then Whisper.cpp tiny/base as fallback. Users pick **Roman (Hinglish)** or **Mixed (हिंदी + English)** STT output on first launch and can toggle it anytime from the capture sheet (`DevanagariRomanizer` handles Roman output offline until AksharSTT Phase 5 ships). If no speech model is available, raw audio is queued in encrypted local storage. All offline parsing & transliteration word lists now live in one JSON language pack (`assets/nlp/hi_en.json`) read by the shared `lib/core/nlp/` engine (53% less Dart code, ready for Phase 2 JSON packs documented in `docs/NLP_LANGUAGE_PACKS.md`). Reminders and alarms strip boilerplate titles cleanly, ring on Android's alarm audio stream (`setAlarmClock` + `FLAG_INSISTENT` + full-screen intent), and can be added directly to the Android system Clock app via `AlarmClock.ACTION_SET_ALARM`.
 
-**Next milestone:** run `./tool/install.sh` on SM-M146B, then test journal voice capture, Whisper-to-Vosk fallback, encrypted queue behavior, and reminder alarms on the phone. After that, test `./tool/install.sh --ios --team TEAM_ID` on a Mac.
+**Next milestone:** run `./tool/install.sh` on SM-M146B, then test AksharSTT Roman/Mixed output, first-launch script picker, real Clock app alarms, Whisper fallback, and encrypted queue behavior on the phone. After that, test `./tool/install.sh --ios --team TEAM_ID` on a Mac.
 
 ## MVP (Phase 1, months 1 to 3)
 
@@ -62,8 +62,8 @@ Percentages count items, not effort. The unstarted items are often the harder on
 ### Voice and intent
 | | Item | Note |
 |---|---|---|
-| 🟡 | Offline speech to text | AksharSTT v4 (Cactus 4.2.2 native C bridge + Dart FFI) primary with Whisper.cpp fallback; Vosk removed; phone test pending |
-| ✅ | Rule-based intent parser, first version | Logic tests in plain Dart. Now covers more Hindi/Hinglish/English words, number words, fractions and Devanagari digits |
+| 🟡 | Offline speech to text | AksharSTT v4 (Cactus 4.2.2 native C bridge + Dart FFI) primary with Whisper.cpp fallback; Roman/Mixed output option with first-launch picker; phone test pending |
+| ✅ | Rule-based intent parser, first version | Data-driven via `assets/nlp/hi_en.json` and shared `lib/core/nlp/` engine; covers Hindi, Hinglish, English, word numbers, fractions, and Devanagari digits |
 | 🟡 | Confirmation card before saving | Voice-first capture with optional typing, editable ledger fields, journal save, and Riverpod save guard. Analyze/tests pass; not run on phone |
 | ✅ | Load and unload heavy models | Logic test in plain Dart; model now unloads after idle time and when capture closes |
 | 🟡 | On-device GGUF intent fallback | App picks a local model from Android/iOS version and RAM: 0.6B for 2 to 4 GB phones, 1.7B for 6 GB, 4B optional. Release APK and cached Qwen3 1.7B model installed on SM-M146B via the Android helper; MB-to-bytes RAM bug fixed. Analyze and 10 logic tests pass; AI not opened/tested on phone |
@@ -75,9 +75,9 @@ Percentages count items, not effort. The unstarted items are often the harder on
 | 🟡 | Save and list ledger entries | Used on Android phone; capture save now uses a Riverpod double-tap guard, not re-tested on phone |
 | 🟡 | Green/red cards with totals per contact | Grouped contact list with net balance written; analyze/tests pass, UI not viewed |
 | 🟡 | Edit and delete ledger entries, set balance by hand | Contact detail screen and repository written; in-memory Drift test passed earlier, not run on phone |
-| ⬜ | WhatsApp Udhaar card | |
-| 🟡 | Local alarms | NotificationService connected to reminders with daily/weekly/monthly/yearly repeat support; phone alarm check pending |
-| 🟡 | Voice-created and recurring reminders | Offline reminder parser, capture fields, repository and Reminders screen written; phone check pending |
+| ✅ | WhatsApp Udhaar card | Pure Flutter 360×450 card with Noto Sans + Devanagari fonts, 3 presets, live editor, deterministic high-DPI PNG exporter, and `share_plus` share sheet; 25 tests pass and verified on SM-M146B |
+| 🟡 | Local alarms | Android system Clock app (`ACTION_SET_ALARM`) + `alarms_v2` ringing channel (`setAlarmClock`, alarm audio stream, full-screen intent, `FLAG_INSISTENT`) + iOS time-sensitive notifications; phone test pending |
+| 🟡 | Voice-created and recurring reminders | Data-driven reminder/alarm parser with boilerplate title cleanup, capture switch, Qwen fallback, and one-tap "Set in Clock app" button; phone test pending |
 | ⬜ | Camera scanner | |
 | 🟡 | On-device OCR | Service written, not connected. Hindi does not work on iOS |
 | 🟡 | Encrypted document storage | Cipher written, no vault yet |
@@ -120,6 +120,14 @@ All ⬜: Marathi, Gujarati, Tamil, Telugu; family shared space; SMS parsing; nat
 - Confirm answer speed and memory use of Qwen3 1.7B on the 6 GB Android phone. Download size is confirmed (~1.1 GB) and the model pushes over USB.
 
 ## Log
+
+### 30 Dec 2026
+- Built offline **WhatsApp Udhaar card** module (`lib/features/ledger_khata/udhaar_card/`): bundled `NotoSans` + `NotoSansDevanagari` fonts, pure 360×450 card widget with 3 theme presets (`politeReminder`, `overdue`, `settledReceipt`), overflow-safe layout, isolated Riverpod live editor, deterministic hashed PNG export pipeline (`debugNeedsPaint` guard, `2×`/`3×` DPI cap, atomic `.part` write, stale cleanup, `share_plus` `ShareParams`), and Khata contact detail integration. Verified with unit/widget tests (`25/25 passed`) and live run on SM-M146B.
+- Added **Roman (Hinglish) STT output option** (`lib/core/voice/devanagari_romanizer.dart`) alongside AksharSTT's native `mixed` (Devanagari + English) output, since AksharSTT Phase 5's text layer is not released yet. Added persistent preference (`lib/core/voice/stt_preferences.dart`), a **first-launch picker dialog** (`lib/shared/widgets/stt_script_picker.dart`), and a live Roman/Mixed toggle inside `CaptureSheet`.
+- Improved **alarm and reminder title parsing** to strip boilerplate iteratively (`ek alarm`, `ka alarm`, `ke liye`, `wala`, `reminder laga do`, `alarm set karna hai`, `about`, `regarding`, `labeled`/`named`/`titled`, `mujhe`, `please`, etc.) in Roman Hindi, Devanagari, and English.
+- Added **real Clock app alarms on Android** via `AlarmClock.ACTION_SET_ALARM` (`MainActivity.kt` `MethodChannel` + `lib/core/notifications/clock_alarm_service.dart`), upgraded `NotificationService` to channel `alarms_v2` (`AndroidScheduleMode.alarmClock`, `AudioAttributesUsage.alarm`, `fullScreenIntent`, `FLAG_INSISTENT`, iOS time-sensitive), added a "Set as real Clock alarm" toggle in `CaptureSheet`, and a one-tap "Set in Clock app" button on each reminder row.
+- Consolidated all offline parsing & transliteration word lists into **`assets/nlp/hi_en.json`** and a shared **`lib/core/nlp/`** module (`language_pack.dart`, `text_normalizer.dart`, `number_parser.dart`). Deleted `reminder_texts.dart`, cutting parsing/transliteration Dart code from 3,885 to 1,823 lines (**-53%**). Documented the Phase 2 language pack schema in `docs/NLP_LANGUAGE_PACKS.md`.
+- Verified: `flutter analyze` (0 errors, 0 warnings), `flutter test` (**19/19 passed**), and `:app:compileReleaseKotlin` (`BUILD SUCCESSFUL`).
 
 ### 29 Dec 2026
 - Replaced Vosk with **AksharSTT v4** (`akshar-v4.cact`, 29.5 MB 4-bit, plus Lite v4 20.4 MB option) as the primary offline STT engine, keeping Whisper.cpp as fallback. Added a tiny thread-safe native C bridge (`native/akshar_stt/`) linked against Cactus 4.2.2 (`libcactus.a`) for Android ARM64 (CMake + auto-fetch) and iOS (local CocoaPods pod), plus Dart FFI isolate runner (`lib/core/voice/akshar_stt.dart`).
