@@ -9,6 +9,7 @@ import '../../core/ai/intent_fallback.dart';
 import '../../core/ai/intent_router.dart';
 import '../../core/money/money.dart';
 import '../../core/voice/local_speech_to_text.dart';
+import '../../core/voice/stt_preferences.dart';
 import '../../core/voice/voice_queue.dart';
 import '../../core/voice/voice_recorder.dart';
 import '../../features/daily_journal/data/journal_repository.dart';
@@ -34,6 +35,8 @@ class CaptureState {
     this.reminderTitle = '',
     this.reminderDueAt,
     this.reminderRepeat = 'none',
+    this.reminderIsAlarm = false,
+    this.setInClockApp = false,
     this.error,
     this.infoMessage,
   });
@@ -54,6 +57,8 @@ class CaptureState {
   final String reminderTitle;
   final DateTime? reminderDueAt;
   final String reminderRepeat;
+  final bool reminderIsAlarm;
+  final bool setInClockApp;
   final String? error;
   final String? infoMessage;
 
@@ -96,6 +101,8 @@ class CaptureState {
     String? reminderTitle,
     Object? reminderDueAt = _unset,
     String? reminderRepeat,
+    bool? reminderIsAlarm,
+    bool? setInClockApp,
     Object? error = _unset,
     Object? infoMessage = _unset,
   }) {
@@ -120,6 +127,8 @@ class CaptureState {
           ? this.reminderDueAt
           : reminderDueAt as DateTime?,
       reminderRepeat: reminderRepeat ?? this.reminderRepeat,
+      reminderIsAlarm: reminderIsAlarm ?? this.reminderIsAlarm,
+      setInClockApp: setInClockApp ?? this.setInClockApp,
       error: identical(error, _unset) ? this.error : error as String?,
       infoMessage: identical(infoMessage, _unset)
           ? this.infoMessage
@@ -174,6 +183,8 @@ class CaptureController extends Notifier<CaptureState> {
       reminderTitle: reminder?.title ?? '',
       reminderDueAt: reminder?.dueAt,
       reminderRepeat: reminder?.repeatRule ?? 'none',
+      reminderIsAlarm: reminder?.isAlarm ?? false,
+      setInClockApp: reminder?.isAlarm ?? false,
     );
   }
 
@@ -203,6 +214,10 @@ class CaptureController extends Notifier<CaptureState> {
 
   void updateReminderRepeat(String value) {
     state = state.copyWith(reminderRepeat: value, error: null);
+  }
+
+  void setInClockApp(bool value) {
+    state = state.copyWith(setInClockApp: value, error: null);
   }
 
   Future<void> startRecording() async {
@@ -263,9 +278,12 @@ class CaptureController extends Notifier<CaptureState> {
     }
 
     try {
+      final script =
+          ref.read(sttPreferencesProvider).value?.outputScript ??
+          SttOutputScript.roman;
       final result = await ref
           .read(localSpeechToTextProvider)
-          .transcribeDetailed(path, language: 'auto');
+          .transcribeDetailed(path, language: 'auto', outputScript: script);
       await _deleteTemp(path);
       if (!ref.mounted) return;
       _applyTranscript(result.text);
@@ -389,13 +407,27 @@ class CaptureController extends Notifier<CaptureState> {
             .read(journalRepositoryProvider)
             .add(transcript: state.inputText.trim());
       } else if (intent == IntentType.reminder) {
-        await ref
+        final created = await ref
             .read(reminderServiceProvider)
             .create(
               title: state.reminderTitle.trim(),
               dueAt: state.reminderDueAt!,
               repeatRule: state.reminderRepeat,
+              isAlarm: state.reminderIsAlarm,
+              setInClockApp: state.setInClockApp,
             );
+        if (!ref.mounted) return false;
+        final clockMsg = created.clockResult == null
+            ? null
+            : created.clockResult!.ok
+            ? 'Clock alarm set for ${_hhmm(state.reminderDueAt!)}.'
+            : 'Saved in app (Clock app unavailable: ${created.clockResult!.reason ?? "unknown"}).';
+        state = state.copyWith(
+          isSaving: false,
+          saved: true,
+          infoMessage: clockMsg,
+        );
+        return true;
       } else {
         final type = state.entryType!;
         final amount = state.amountPaise!;
@@ -435,4 +467,10 @@ String _rupeeInput(int? paise) {
   final rupees = paise ~/ 100;
   final rest = paise % 100;
   return rest == 0 ? '$rupees' : '$rupees.${rest.toString().padLeft(2, '0')}';
+}
+
+String _hhmm(DateTime due) {
+  final local = due.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(local.hour)}:${two(local.minute)}';
 }

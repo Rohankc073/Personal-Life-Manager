@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ai/intent_router.dart';
+import '../../core/voice/stt_preferences.dart';
 import 'capture_controller.dart';
 
 Future<void> showCaptureSheet(BuildContext context) =>
@@ -47,8 +48,14 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
   }
 
   Future<void> _save() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
     final saved = await ref.read(captureControllerProvider.notifier).save();
-    if (saved && mounted) Navigator.of(context).pop();
+    if (!saved || !mounted) return;
+    final info = ref.read(captureControllerProvider).infoMessage;
+    Navigator.of(context).pop();
+    if (info != null && info.isNotEmpty) {
+      messenger?.showSnackBar(SnackBar(content: Text(info)));
+    }
   }
 
   Future<void> _pickDate(CaptureState state) async {
@@ -102,6 +109,8 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
   Widget build(BuildContext context) {
     final state = ref.watch(captureControllerProvider);
     final notifier = ref.read(captureControllerProvider.notifier);
+    final sttPrefs = ref.watch(sttPreferencesProvider).value;
+    final script = sttPrefs?.outputScript ?? SttOutputScript.roman;
 
     ref.listen<CaptureState>(captureControllerProvider, (_, next) {
       _sync(_input, next.inputText);
@@ -164,6 +173,32 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
             const SizedBox(height: 8),
             const LinearProgressIndicator(),
           ],
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Text('Voice text:'),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('Roman'),
+                selected: script == SttOutputScript.roman,
+                onSelected: state.isBusy || state.isRecording
+                    ? null
+                    : (_) => ref
+                          .read(sttPreferencesProvider.notifier)
+                          .setOutputScript(SttOutputScript.roman),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('Mixed'),
+                selected: script == SttOutputScript.mixed,
+                onSelected: state.isBusy || state.isRecording
+                    ? null
+                    : (_) => ref
+                          .read(sttPreferencesProvider.notifier)
+                          .setOutputScript(SttOutputScript.mixed),
+              ),
+            ],
+          ),
           if (state.infoMessage != null) ...[
             const SizedBox(height: 8),
             Text(
@@ -311,6 +346,17 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
                         : (_) => notifier.updateReminderRepeat(rule),
                   ),
               ],
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Set as real Clock alarm'),
+              subtitle: const Text(
+                'Adds it to your phone Clock app (Android) and rings as an alarm.',
+              ),
+              value: state.setInClockApp,
+              onChanged: state.isBusy || state.isRecording
+                  ? null
+                  : notifier.setInClockApp,
             ),
           ],
           if (state.intent == IntentType.decision) ...[
