@@ -44,11 +44,27 @@ dev_dependencies:
   drift_dev: ^2.36.0
   build_runner: ^2.17.2
 
+# Dependencies used by the WhatsApp Udhaar card module:
+# - share_plus: shares the exported PNG via XFile / ShareParams.
+# - path_provider: locates the temporary directory for deterministic PNG exports.
 flutter:
   uses-material-design: true
   assets:
     - assets/i18n/
     - assets/nlp/
+  fonts:
+    - family: NotoSans
+      fonts:
+        - asset: assets/fonts/NotoSans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/NotoSans-Bold.ttf
+          weight: 700
+    - family: NotoSansDevanagari
+      fonts:
+        - asset: assets/fonts/NotoSansDevanagari-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/NotoSansDevanagari-Bold.ttf
+          weight: 700
 
 # Builds SQLite as SQLCipher (AES-256) for the encrypted database.
 hooks:

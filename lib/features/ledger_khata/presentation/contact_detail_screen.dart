@@ -7,6 +7,8 @@ import '../../../core/database/app_database.dart';
 import '../../../core/money/money.dart';
 import '../../../shared/theme/app_theme.dart';
 import '../data/ledger_repository.dart';
+import '../udhaar_card/udhaar_card_models.dart';
+import '../udhaar_card/udhaar_card_screen.dart';
 
 class _EntryDraft {
   const _EntryDraft(this.amountPaise, this.type, this.note);
@@ -106,6 +108,26 @@ class ContactDetailScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(name),
         actions: [
+          IconButton(
+            tooltip: 'Share Udhaar card',
+            icon: const Icon(Icons.share_outlined),
+            onPressed: () {
+              final defaultPreset = balance == 0
+                  ? UdhaarCardPreset.settledReceipt
+                  : UdhaarCardPreset.politeReminder;
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => UdhaarCardScreen(
+                    initialData: UdhaarCardData(
+                      borrowerName: name,
+                      amountPaise: balance.abs(),
+                      preset: defaultPreset,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
           PopupMenuButton<String>(
             onSelected: (value) {
               if (value == 'balance') {
