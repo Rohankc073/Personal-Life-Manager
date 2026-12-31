@@ -427,7 +427,7 @@ void main() {
   test('each intent has its own prompt and schema', () {
     expect(IntentPrompts.ledger.systemPrompt, contains('LOAN_GIVEN'));
     expect(IntentPrompts.reminder.systemPrompt, contains('repeat_rule'));
-    expect(IntentPrompts.journal.systemPrompt, contains('raw_transcript'));
+    expect(IntentPrompts.journal.systemPrompt, contains('next_day_plan'));
     expect(IntentPrompts.decision.systemPrompt, contains('options'));
     expect(
       IntentPrompts.forIntent(IntentType.journal).schema['required'],
