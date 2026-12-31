@@ -17,6 +17,7 @@ import 'package:personal_life_manager/features/daily_journal/presentation/journa
 import 'package:personal_life_manager/features/daily_journal/presentation/journal_insights_tab.dart';
 import 'package:personal_life_manager/features/daily_journal/presentation/journal_screen.dart';
 import 'package:personal_life_manager/features/reminders/data/reminder_repository.dart';
+import 'package:personal_life_manager/features/reminders/data/reminder_service.dart';
 
 class _FakeJournalLlm implements JournalLlmExtractor {
   const _FakeJournalLlm(this.result, {this.shouldFail = false});
@@ -267,11 +268,12 @@ void main() {
           nextDayPlan: ['Buy milk', 'Gym'],
         ),
         entryDate: day,
-        scheduleMorningAlarm: true,
+        scheduleMorningNotification: true,
       );
       expect(first.wasMerged, isFalse);
       expect(first.addedTodos, 2);
       expect(notifications.scheduled.length, 2);
+      expect(notifications.scheduled.every((n) => !n.isAlarm), isTrue);
 
       // Mark "Buy milk" completed before adding the second reflection.
       final milkTask = (await (db.select(db.tasksReminders)
@@ -294,7 +296,7 @@ void main() {
           nextDayPlan: ['buy milk', 'Call mom'],
         ),
         entryDate: day,
-        scheduleMorningAlarm: true,
+        scheduleMorningNotification: true,
       );
       expect(second.wasMerged, isTrue);
       expect(second.journalId, first.journalId);
@@ -344,7 +346,7 @@ void main() {
           nextDayPlan: ['Keep task', 'Remove task'],
         ),
         entryDate: day,
-        scheduleMorningAlarm: true,
+        scheduleMorningNotification: true,
       );
 
       final removeTask = (await (db.select(db.tasksReminders)
@@ -360,7 +362,7 @@ void main() {
           nextDayPlan: ['Keep task', 'New task'],
         ),
         entryDate: day,
-        scheduleMorningAlarm: true,
+        scheduleMorningNotification: true,
         replaceExisting: true,
       );
 
@@ -399,7 +401,7 @@ void main() {
           nextDayPlan: ['Task 1'],
         ),
         entryDate: day,
-        scheduleMorningAlarm: true,
+        scheduleMorningNotification: true,
       );
 
       final task = (await db.select(db.tasksReminders).get()).single;
@@ -793,12 +795,61 @@ void main() {
 
       expect(find.text('Edit Day Reflection'), findsOneWidget);
       expect(find.text('Update day card'), findsOneWidget);
-      expect(find.textContaining('Alarm time:'), findsOneWidget);
+      expect(find.textContaining('Notification time:'), findsOneWidget);
 
       await tester.tap(find.text('Parse (rules)'));
       await tester.pumpAndSettle();
       expect(find.text('Extracted with offline rules.'), findsOneWidget);
       expect(find.text('Gym jana hai'), findsOneWidget);
+    });
+  });
+
+  group('Reminder alarm vs journal notification behavior', () {
+    test('reminders auto-set app-owned alarms; journal todos only push notifications', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final notifications = _FakeNotificationService();
+      final reminderService = ReminderService(
+        ReminderRepository(db),
+        notifications,
+      );
+      final due = DateTime.now().add(const Duration(hours: 3));
+
+      // Regular reminder auto-sets an app-owned ringing alarm.
+      final reminderId = await reminderService.create(
+        title: 'Take medicine',
+        dueAt: due,
+      );
+      expect(notifications.scheduled.single.isAlarm, isTrue);
+
+      // Updating and completing/un-completing keep it as an alarm and cancel cleanly.
+      await reminderService.update(
+        id: reminderId,
+        title: 'Take medicine now',
+        dueAt: due.add(const Duration(minutes: 15)),
+        repeatRule: 'none',
+      );
+      expect(notifications.scheduled.last.isAlarm, isTrue);
+      await reminderService.setCompleted(reminderId, true);
+      await reminderService.setCompleted(reminderId, false);
+      expect(notifications.scheduled.last.isAlarm, isTrue);
+
+      final alarmId = reminderAlarmId(reminderId);
+      await reminderService.delete(reminderId);
+      expect(notifications.cancelled, contains(alarmId));
+
+      // Journal to-do defaults to push notification only, never an alarm.
+      final journalTodoId = await reminderService.create(
+        title: 'Buy milk',
+        dueAt: due,
+        sourceType: 'journal',
+      );
+      expect(notifications.scheduled.last.isAlarm, isFalse);
+
+      // Completing then un-completing keeps journal to-do as notification only.
+      await reminderService.setCompleted(journalTodoId, true);
+      await reminderService.setCompleted(journalTodoId, false);
+      expect(notifications.scheduled.last.isAlarm, isFalse);
     });
   });
 }
