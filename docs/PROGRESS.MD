@@ -1,6 +1,6 @@
 # Personal Life Manager: progress
 
-Last updated: 30 Dec 2026
+Last updated: 31 Dec 2026
 
 ## How to keep this file
 
@@ -23,13 +23,13 @@ Percentages count items, not effort. The unstarted items are often the harder on
 | Area | ✅ | 🟡 | ⬜ | Items | Done |
 |---|---|---|---|---|---|
 | Foundation | 2 | 6 | 1 | 9 | 22% |
-| Daily journal | 0 | 1 | 4 | 5 | 0% |
+| Daily journal | 0 | 5 | 0 | 5 | 0% |
 | Voice and intent | 2 | 3 | 0 | 5 | 40% |
 | Ledger, reminders, vault | 2 | 7 | 2 | 11 | 18% |
 | Decisions | 1 | 0 | 4 | 5 | 20% |
 | Sync and backend | 0 | 1 | 4 | 5 | 0% |
 | Release checks | 0 | 0 | 4 | 4 | 0% |
-| **MVP total** | **7** | **18** | **19** | **44** | **16%** |
+| **MVP total** | **7** | **22** | **15** | **44** | **16%** |
 
 **Current state:** Khata, local parsing, contact grouping with manual edits, and the offline Qwen fallback are written. The capture sheet is voice-first: tapping the mic records a 16 kHz mono WAV, tries **AksharSTT v4** first (29.5 MB `.cact` via the native Cactus 4.2.2 C bridge, with Lite v4 20.4 MB option), then Whisper.cpp tiny/base as fallback. Users pick **Roman (Hinglish)** or **Mixed (हिंदी + English)** STT output on first launch and can toggle it anytime from the capture sheet (`DevanagariRomanizer` handles Roman output offline until AksharSTT Phase 5 ships). If no speech model is available, raw audio is queued in encrypted local storage. All offline parsing & transliteration word lists now live in one JSON language pack (`assets/nlp/hi_en.json`) read by the shared `lib/core/nlp/` engine (53% less Dart code, ready for Phase 2 JSON packs documented in `docs/NLP_LANGUAGE_PACKS.md`). Reminders and alarms strip boilerplate titles cleanly, ring on Android's alarm audio stream (`setAlarmClock` + `FLAG_INSISTENT` + full-screen intent), and can be added directly to the Android system Clock app via `AlarmClock.ACTION_SET_ALARM`.
 
@@ -54,10 +54,10 @@ Percentages count items, not effort. The unstarted items are often the harder on
 | | Item | Note |
 |---|---|---|
 | 🟡 | Voice recording | Recorder connected to voice-first journal capture; encrypted queue written; phone check pending |
-| ⬜ | Extract events, good deeds, mood, tomorrow's plan | |
-| ⬜ | Next-day to-do cards | |
-| ⬜ | Daily timeline | |
-| ⬜ | Weekly and monthly insights | |
+| 🟡 | Extract events, good deeds, mood, tomorrow's plan | Offline rules (`JournalExtractor`) + Qwen3-1.7B JSON fallback (always romanized via `DevanagariRomanizer`); 8/8 valid JSON in live eval, unit tests pass; phone check pending |
+| 🟡 | Next-day to-do cards | Atomic same-day merge/reconciliation in `JournalRepository.upsertDayWithPlans` (`sourceType: 'journal'`, preserves completed tasks, soft-deletes & cancels alarms on edit/delete), morning alarm time picker, and Clock app action; phone check pending |
+| 🟡 | Daily timeline | Date-scoped SQL streams merging voice journals, ledger entries, vault bills, decisions, and plans per local calendar day with Edit/Delete actions and explicit async states; phone check pending |
+| 🟡 | Weekly and monthly insights | Local on-device 7d/30d streak, wins, dominant mood, `fl_chart` mood trend, and completed vs carried-over vs upcoming plans (capped at tomorrow); 35-day simulation & widget tests pass; phone check pending |
 
 ### Voice and intent
 | | Item | Note |
@@ -120,6 +120,15 @@ All ⬜: Marathi, Gujarati, Tamil, Telugu; family shared space; SMS parsing; nat
 - Confirm answer speed and memory use of Qwen3 1.7B on the 6 GB Android phone. Download size is confirmed (~1.1 GB) and the model pushes over USB.
 
 ## Log
+
+### 31 Dec 2026
+- Completed the **Daily Journal module** (`lib/features/daily_journal/`) with zero DB schema changes:
+  - **Structured extraction:** Added `JournalExtractor` (offline Hindi/Hinglish/English rules with boundary regexes fixing `nikal`/`अंकल` and English `"the"` false positives) and `QwenJournalLlmExtractor` seam. Updated `IntentPrompts.journal` (dropped `raw_transcript` echo, raised `maxTokens` to `256`, removed unsupported `minimum`/`maximum` bounds on nullable `energy`, clamped `1..5` in `parseJournalJson`) and ensured `QwenIntentFallback.generateJson()` always romanizes input via `DevanagariRomanizer`.
+  - **Same-day merging & To-Do reconciliation:** Implemented atomic `JournalRepository.upsertDayWithPlans()` and `deleteWithLinkedTasks()` (plus `JournalService` alarm scheduling/cancellation). Multiple entries on the same day merge into one canonical row (append transcript with `\n\n`, deduplicate events/wins/plans, update mood/energy to latest non-null values, preserve `isCompleted` on existing linked tasks, fold any legacy duplicate rows). Edit mode (`replaceExisting: true`) replaces fields and soft-deletes + cancels alarms for removed plans. `sync_queue` `UPSERT` payloads now include `entry_date`.
+  - **Timeline, Planner & Insights UI:** Replaced full-table Dart filters with date-scoped SQL streams, surfaced explicit `AsyncLoading`/`AsyncError`/`AsyncData` states on `unifiedTimelineProvider` and `journalInsightsProvider`, added Edit/Delete (with confirm dialog) on journal timeline cards, `JournalEntrySheet` (rules/Qwen parse, stale-text guard, morning alarm time picker), `JournalInsightsTab` (7d/30d toggle, `Days` stat, accessible `fl_chart` mood trend), and one-tap Clock app alarm button per next-day plan. Capped upcoming plans window at `today + 1`.
+  - **Capture integration:** Wired structured journal preview (mood chips, wins, tomorrow plans, morning alarm switch, `Ask Qwen AI`) into `CaptureSheet` / `CaptureController` with merge/add/remove SnackBar feedback. Added optional `sourceId` parameter to `ReminderService.create(...)`.
+  - **Verification:** `flutter analyze --no-fatal-infos` (0 errors, 0 warnings; 20 pre-existing Material deprecation infos), `flutter test` (**41/41 passed** including new extractor regressions, in-memory Drift merge/reconciliation/SQL isolation tests, and widget tests), and built release `arm64` APK (`287.7 MB`). Device install pending USB/Wi-Fi phone connection.
+  - Added `/.agents/` to `.gitignore` so local agent skills stay untracked.
 
 ### 30 Dec 2026
 - Built offline **WhatsApp Udhaar card** module (`lib/features/ledger_khata/udhaar_card/`): bundled `NotoSans` + `NotoSansDevanagari` fonts, pure 360×450 card widget with 3 theme presets (`politeReminder`, `overdue`, `settledReceipt`), overflow-safe layout, isolated Riverpod live editor, deterministic hashed PNG export pipeline (`debugNeedsPaint` guard, `2×`/`3×` DPI cap, atomic `.part` write, stale cleanup, `share_plus` `ShareParams`), and Khata contact detail integration. Verified with unit/widget tests (`25/25 passed`) and live run on SM-M146B.
