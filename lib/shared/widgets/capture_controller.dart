@@ -12,7 +12,8 @@ import '../../core/voice/local_speech_to_text.dart';
 import '../../core/voice/stt_preferences.dart';
 import '../../core/voice/voice_queue.dart';
 import '../../core/voice/voice_recorder.dart';
-import '../../features/daily_journal/data/journal_repository.dart';
+import '../../features/daily_journal/data/journal_service.dart';
+import '../../features/daily_journal/domain/journal_models.dart';
 import '../../features/ledger_khata/data/ledger_repository.dart';
 import '../../features/reminders/data/reminder_service.dart';
 import '../../features/reminders/domain/reminder_parser.dart';
@@ -37,6 +38,8 @@ class CaptureState {
     this.reminderRepeat = 'none',
     this.reminderIsAlarm = false,
     this.setInClockApp = false,
+    this.journalExtraction,
+    this.scheduleMorningAlarm = false,
     this.error,
     this.infoMessage,
   });
@@ -59,6 +62,8 @@ class CaptureState {
   final String reminderRepeat;
   final bool reminderIsAlarm;
   final bool setInClockApp;
+  final JournalExtraction? journalExtraction;
+  final bool scheduleMorningAlarm;
   final String? error;
   final String? infoMessage;
 
@@ -103,6 +108,8 @@ class CaptureState {
     String? reminderRepeat,
     bool? reminderIsAlarm,
     bool? setInClockApp,
+    Object? journalExtraction = _unset,
+    bool? scheduleMorningAlarm,
     Object? error = _unset,
     Object? infoMessage = _unset,
   }) {
@@ -129,6 +136,10 @@ class CaptureState {
       reminderRepeat: reminderRepeat ?? this.reminderRepeat,
       reminderIsAlarm: reminderIsAlarm ?? this.reminderIsAlarm,
       setInClockApp: setInClockApp ?? this.setInClockApp,
+      journalExtraction: identical(journalExtraction, _unset)
+          ? this.journalExtraction
+          : journalExtraction as JournalExtraction?,
+      scheduleMorningAlarm: scheduleMorningAlarm ?? this.scheduleMorningAlarm,
       error: identical(error, _unset) ? this.error : error as String?,
       infoMessage: identical(infoMessage, _unset)
           ? this.infoMessage
@@ -172,6 +183,9 @@ class CaptureController extends Notifier<CaptureState> {
     final reminder = parsed.intent == IntentType.reminder
         ? ReminderParser.parse(text)
         : null;
+    final journal = parsed.intent == IntentType.journal
+        ? ref.read(journalExtractorProvider).extractOffline(text)
+        : null;
     state = CaptureState(
       inputText: text,
       intent: parsed.intent,
@@ -185,6 +199,7 @@ class CaptureController extends Notifier<CaptureState> {
       reminderRepeat: reminder?.repeatRule ?? 'none',
       reminderIsAlarm: reminder?.isAlarm ?? false,
       setInClockApp: reminder?.isAlarm ?? false,
+      journalExtraction: journal,
     );
   }
 
@@ -218,6 +233,20 @@ class CaptureController extends Notifier<CaptureState> {
 
   void setInClockApp(bool value) {
     state = state.copyWith(setInClockApp: value, error: null);
+  }
+
+  void setJournalMood(JournalMood? mood) {
+    final current =
+        state.journalExtraction ??
+        JournalExtraction(rawTranscript: state.inputText.trim());
+    state = state.copyWith(
+      journalExtraction: current.copyWith(mood: mood),
+      error: null,
+    );
+  }
+
+  void setScheduleMorningAlarm(bool value) {
+    state = state.copyWith(scheduleMorningAlarm: value, error: null);
   }
 
   Future<void> startRecording() async {
@@ -341,6 +370,19 @@ class CaptureController extends Notifier<CaptureState> {
 
     _aiInFlight = true;
     try {
+      if (state.intent == IntentType.journal) {
+        final refined = await ref
+            .read(journalExtractorProvider)
+            .extractWithFallback(input, useLlm: true);
+        if (!ref.mounted) return;
+        state = state.copyWith(
+          journalExtraction: refined,
+          isAskingAi: false,
+          error: null,
+        );
+        return;
+      }
+
       if (state.intent == IntentType.reminder) {
         final ai = await fallback
             .parseReminder(input)
@@ -403,9 +445,31 @@ class CaptureController extends Notifier<CaptureState> {
     state = state.copyWith(isSaving: true, error: null);
     try {
       if (intent == IntentType.journal) {
-        await ref
-            .read(journalRepositoryProvider)
-            .add(transcript: state.inputText.trim());
+        final extraction =
+            state.journalExtraction ??
+            ref
+                .read(journalExtractorProvider)
+                .extractOffline(state.inputText.trim());
+        final saved = await ref
+            .read(journalServiceProvider)
+            .saveWithNextDayPlans(
+              extraction: extraction.copyWith(
+                rawTranscript: state.inputText.trim(),
+              ),
+              scheduleMorningAlarm: state.scheduleMorningAlarm,
+            );
+        if (!ref.mounted) return false;
+        final msg = saved.wasMerged
+            ? (saved.addedTodos > 0
+                  ? 'Merged into today\'s journal + ${saved.addedTodos} new to-do'
+                        '${saved.addedTodos == 1 ? '' : 's'}.'
+                  : 'Merged into today\'s journal.')
+            : (saved.addedTodos > 0
+                  ? 'Saved journal + ${saved.addedTodos} next-day to-do'
+                        '${saved.addedTodos == 1 ? '' : 's'}.'
+                  : 'Saved to today\'s journal.');
+        state = state.copyWith(isSaving: false, saved: true, infoMessage: msg);
+        return true;
       } else if (intent == IntentType.reminder) {
         final created = await ref
             .read(reminderServiceProvider)
