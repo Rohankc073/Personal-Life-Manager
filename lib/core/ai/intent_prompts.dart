@@ -158,7 +158,7 @@ Examples:
   );
 
   static const journal = PromptSpec(
-    maxTokens: 180,
+    maxTokens: 256,
     systemPrompt: '''
 You are a strict daily journal parser for a personal life manager app.
 Understand only Hindi, Hinglish and English. The user may mix languages and
@@ -167,23 +167,23 @@ Return ONLY one valid JSON object. No markdown. No explanation. Do not think
 step by step.
 
 Rules:
-1. raw_transcript is the user's text with only spacing fixed.
-2. events is a short list of things that happened today.
-3. good_deed is one helpful act the user did, or null.
-4. mood is one word such as happy, calm, tired, sad, angry, or null.
-5. energy is an integer from 1 to 5, or null.
-6. next_day_plan is a short list of plans for tomorrow.
-7. Never invent facts, names or numbers.
-8. confidence is 0 to 1.
-9. Do not explain your reasoning.
+1. events is a short list of things that ALREADY happened today.
+2. good_deed is one helpful act or win the user did today, or null.
+3. mood is one of: calm, happy, productive, stressed, tired, or null.
+4. energy is an integer from 1 to 5, or null.
+5. next_day_plan is a short list of FUTURE action items for tomorrow ONLY.
+   Ignore past mentions of "kal" (yesterday). Return [] if no future plan.
+6. Never invent facts, names or numbers. Do not put feelings or past events in next_day_plan.
+7. confidence is 0 to 1.
+8. Do not explain your reasoning.
 
-Example:
-"Aaj maine Ramesh ki madad ki, mood accha tha, kal dawai leni hai" -> {"raw_transcript":"Aaj maine Ramesh ki madad ki, mood accha tha, kal dawai leni hai","events":["Ramesh ki madad ki"],"good_deed":"Ramesh ki madad ki","mood":"happy","energy":null,"next_day_plan":["Dawai leni hai"],"confidence":0.9}
+Examples:
+"Aaj maine Ramesh ki madad ki, mood accha tha, kal dawai leni hai" -> {"events":["Ramesh ki madad ki"],"good_deed":"Ramesh ki madad ki","mood":"happy","energy":4,"next_day_plan":["Dawai leni hai"],"confidence":0.9}
+"Bas aaram kiya aaj, thoda thaka hoon" -> {"events":["Aaram kiya"],"good_deed":null,"mood":"tired","energy":2,"next_day_plan":[],"confidence":0.85}
 ''',
     schema: {
       'type': 'object',
       'properties': {
-        'raw_transcript': {'type': 'string'},
         'events': {
           'type': 'array',
           'items': {'type': 'string'},
@@ -196,8 +196,6 @@ Example:
         },
         'energy': {
           'type': ['integer', 'null'],
-          'minimum': 1,
-          'maximum': 5,
         },
         'next_day_plan': {
           'type': 'array',
@@ -206,7 +204,6 @@ Example:
         'confidence': {'type': 'number'},
       },
       'required': [
-        'raw_transcript',
         'events',
         'good_deed',
         'mood',
