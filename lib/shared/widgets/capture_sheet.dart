@@ -278,12 +278,14 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Morning alarm for tomorrow\'s plans'),
-                subtitle: const Text('Schedules a local alarm at 08:00 AM.'),
-                value: state.scheduleMorningAlarm,
+                title: const Text('Morning notification for tomorrow\'s plans'),
+                subtitle: const Text(
+                  'Schedules a push notification at 08:00 AM (no alarm).',
+                ),
+                value: state.scheduleMorningNotification,
                 onChanged: state.isBusy || state.isRecording
                     ? null
-                    : notifier.setScheduleMorningAlarm,
+                    : notifier.setScheduleMorningNotification,
               ),
             ],
           ],
@@ -391,16 +393,11 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
                   ),
               ],
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Set as real Clock alarm'),
-              subtitle: const Text(
-                'Adds it to your phone Clock app (Android) and rings as an alarm.',
-              ),
-              value: state.setInClockApp,
-              onChanged: state.isBusy || state.isRecording
-                  ? null
-                  : notifier.setInClockApp,
+            const SizedBox(height: 8),
+            Text(
+              'Sets a ringing alarm automatically on this phone '
+              '(synced when edited or deleted).',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
           if (state.intent == IntentType.decision) ...[

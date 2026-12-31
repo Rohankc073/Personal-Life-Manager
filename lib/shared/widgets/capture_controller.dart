@@ -36,10 +36,9 @@ class CaptureState {
     this.reminderTitle = '',
     this.reminderDueAt,
     this.reminderRepeat = 'none',
-    this.reminderIsAlarm = false,
-    this.setInClockApp = false,
+    this.reminderIsAlarm = true,
     this.journalExtraction,
-    this.scheduleMorningAlarm = false,
+    this.scheduleMorningNotification = true,
     this.error,
     this.infoMessage,
   });
@@ -61,9 +60,8 @@ class CaptureState {
   final DateTime? reminderDueAt;
   final String reminderRepeat;
   final bool reminderIsAlarm;
-  final bool setInClockApp;
   final JournalExtraction? journalExtraction;
-  final bool scheduleMorningAlarm;
+  final bool scheduleMorningNotification;
   final String? error;
   final String? infoMessage;
 
@@ -107,9 +105,8 @@ class CaptureState {
     Object? reminderDueAt = _unset,
     String? reminderRepeat,
     bool? reminderIsAlarm,
-    bool? setInClockApp,
     Object? journalExtraction = _unset,
-    bool? scheduleMorningAlarm,
+    bool? scheduleMorningNotification,
     Object? error = _unset,
     Object? infoMessage = _unset,
   }) {
@@ -135,11 +132,11 @@ class CaptureState {
           : reminderDueAt as DateTime?,
       reminderRepeat: reminderRepeat ?? this.reminderRepeat,
       reminderIsAlarm: reminderIsAlarm ?? this.reminderIsAlarm,
-      setInClockApp: setInClockApp ?? this.setInClockApp,
       journalExtraction: identical(journalExtraction, _unset)
           ? this.journalExtraction
           : journalExtraction as JournalExtraction?,
-      scheduleMorningAlarm: scheduleMorningAlarm ?? this.scheduleMorningAlarm,
+      scheduleMorningNotification:
+          scheduleMorningNotification ?? this.scheduleMorningNotification,
       error: identical(error, _unset) ? this.error : error as String?,
       infoMessage: identical(infoMessage, _unset)
           ? this.infoMessage
@@ -197,8 +194,7 @@ class CaptureController extends Notifier<CaptureState> {
       reminderTitle: reminder?.title ?? '',
       reminderDueAt: reminder?.dueAt,
       reminderRepeat: reminder?.repeatRule ?? 'none',
-      reminderIsAlarm: reminder?.isAlarm ?? false,
-      setInClockApp: reminder?.isAlarm ?? false,
+      reminderIsAlarm: true,
       journalExtraction: journal,
     );
   }
@@ -231,10 +227,6 @@ class CaptureController extends Notifier<CaptureState> {
     state = state.copyWith(reminderRepeat: value, error: null);
   }
 
-  void setInClockApp(bool value) {
-    state = state.copyWith(setInClockApp: value, error: null);
-  }
-
   void setJournalMood(JournalMood? mood) {
     final current =
         state.journalExtraction ??
@@ -245,8 +237,8 @@ class CaptureController extends Notifier<CaptureState> {
     );
   }
 
-  void setScheduleMorningAlarm(bool value) {
-    state = state.copyWith(scheduleMorningAlarm: value, error: null);
+  void setScheduleMorningNotification(bool value) {
+    state = state.copyWith(scheduleMorningNotification: value, error: null);
   }
 
   Future<void> startRecording() async {
@@ -456,7 +448,7 @@ class CaptureController extends Notifier<CaptureState> {
               extraction: extraction.copyWith(
                 rawTranscript: state.inputText.trim(),
               ),
-              scheduleMorningAlarm: state.scheduleMorningAlarm,
+              scheduleMorningNotification: state.scheduleMorningNotification,
             );
         if (!ref.mounted) return false;
         final msg = saved.wasMerged
@@ -471,25 +463,19 @@ class CaptureController extends Notifier<CaptureState> {
         state = state.copyWith(isSaving: false, saved: true, infoMessage: msg);
         return true;
       } else if (intent == IntentType.reminder) {
-        final created = await ref
+        await ref
             .read(reminderServiceProvider)
             .create(
               title: state.reminderTitle.trim(),
               dueAt: state.reminderDueAt!,
               repeatRule: state.reminderRepeat,
-              isAlarm: state.reminderIsAlarm,
-              setInClockApp: state.setInClockApp,
+              isAlarm: true,
             );
         if (!ref.mounted) return false;
-        final clockMsg = created.clockResult == null
-            ? null
-            : created.clockResult!.ok
-            ? 'Clock alarm set for ${_hhmm(state.reminderDueAt!)}.'
-            : 'Saved in app (Clock app unavailable: ${created.clockResult!.reason ?? "unknown"}).';
         state = state.copyWith(
           isSaving: false,
           saved: true,
-          infoMessage: clockMsg,
+          infoMessage: 'Alarm set for ${_hhmm(state.reminderDueAt!)}.',
         );
         return true;
       } else {
