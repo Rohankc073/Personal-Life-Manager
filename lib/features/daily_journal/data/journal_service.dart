@@ -37,13 +37,15 @@ class JournalService {
   JournalExtractor get extractor => _extractor;
 
   /// Saves (or merges into the same day's card) atomically inside one DB
-  /// transaction, then reconciles OS notification alarms best-effort.
+  /// transaction, then reconciles OS push notifications best-effort.
+  /// Journal to-dos always use normal push notifications (`isAlarm: false`),
+  /// never alarms.
   Future<({String journalId, bool wasMerged, int addedTodos, int removedTodos})>
   saveWithNextDayPlans({
     required JournalExtraction extraction,
     String? audioPath,
     DateTime? entryDate,
-    bool scheduleMorningAlarm = false,
+    bool scheduleMorningNotification = true,
     TimeOfDay morningTime = const TimeOfDay(hour: 8, minute: 0),
     bool replaceExisting = false,
   }) async {
@@ -64,15 +66,15 @@ class JournalService {
       replaceExisting: replaceExisting,
     );
 
-    // Cancel OS alarms for removed/superseded plans.
+    // Cancel scheduled notifications for removed/superseded plans.
     for (final task in result.removedTasks) {
       await _cancelSafe(task);
     }
 
-    // Schedule OS alarms for newly added plans if requested.
-    if (scheduleMorningAlarm) {
+    // Schedule normal push notifications (never alarms) for newly added plans.
+    if (scheduleMorningNotification) {
       for (final task in result.addedTasks) {
-        await _scheduleSafe(task, isAlarm: true);
+        await _scheduleSafe(task);
       }
     }
 
@@ -85,7 +87,7 @@ class JournalService {
   }
 
   /// Soft-deletes a day's journal entry + all linked next-day To-Dos and
-  /// cancels their OS alarms.
+  /// cancels their scheduled notifications.
   Future<void> deleteJournal(String journalId) async {
     final removedTasks = await _journalRepo.deleteWithLinkedTasks(journalId);
     for (final task in removedTasks) {
@@ -93,7 +95,7 @@ class JournalService {
     }
   }
 
-  Future<void> _scheduleSafe(TasksReminder task, {bool isAlarm = false}) async {
+  Future<void> _scheduleSafe(TasksReminder task) async {
     final alarmId = task.alarmId ?? reminderAlarmId(task.id);
     final when = task.dueAt.toLocal();
     if (!when.isAfter(DateTime.now())) return;
@@ -102,10 +104,10 @@ class JournalService {
         alarmId,
         task.title,
         when,
-        isAlarm: isAlarm,
+        isAlarm: false,
       );
     } catch (_) {
-      // Data is already committed atomically; ignore OS alarm refusal.
+      // Data is already committed atomically; ignore OS scheduling refusal.
     }
   }
 

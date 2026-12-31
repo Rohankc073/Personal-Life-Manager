@@ -40,7 +40,7 @@ class _JournalEntrySheetState extends ConsumerState<JournalEntrySheet> {
   int _energy = 3;
   bool _hasEnergy = false;
   bool _usedLlm = false;
-  bool _morningAlarm = true;
+  bool _morningNotification = true;
   TimeOfDay _morningTime = const TimeOfDay(hour: 8, minute: 0);
   bool _isExtracting = false;
   bool _isSaving = false;
@@ -170,7 +170,7 @@ class _JournalEntrySheetState extends ConsumerState<JournalEntrySheet> {
       final saved = await ref.read(journalServiceProvider).saveWithNextDayPlans(
             extraction: extraction,
             entryDate: widget.entryDate,
-            scheduleMorningAlarm: _morningAlarm,
+            scheduleMorningNotification: _morningNotification,
             morningTime: _morningTime,
             replaceExisting: _isEditing,
           );
@@ -347,17 +347,17 @@ class _JournalEntrySheetState extends ConsumerState<JournalEntrySheet> {
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Morning alarm for new plans'),
-            subtitle: Text('Alarm time: ${_morningTime.format(context)}'),
+            title: const Text('Morning notification for new plans'),
+            subtitle: Text('Notification time: ${_morningTime.format(context)}'),
             secondary: IconButton(
-              tooltip: 'Change morning alarm time',
-              icon: const Icon(Icons.access_time),
+              tooltip: 'Change morning notification time',
+              icon: const Icon(Icons.notifications_outlined),
               onPressed: _isSaving ? null : _pickMorningTime,
             ),
-            value: _morningAlarm,
+            value: _morningNotification,
             onChanged: _isSaving
                 ? null
-                : (v) => setState(() => _morningAlarm = v),
+                : (v) => setState(() => _morningNotification = v),
           ),
           const SizedBox(height: 8),
           FilledButton.icon(

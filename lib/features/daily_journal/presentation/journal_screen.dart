@@ -403,43 +403,21 @@ class _NextDayPlannerTab extends ConsumerWidget {
                       ? TextStyle(color: Theme.of(context).colorScheme.error)
                       : null,
                 ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: 'Set in Clock app',
-                      icon: const Icon(Icons.alarm_add_outlined),
-                      onPressed: () async {
-                        final messenger = ScaffoldMessenger.maybeOf(context);
-                        final res = await reminderService.openInClockApp(task);
-                        messenger?.showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              res.ok
-                                  ? 'Opened Clock alarm for ${task.title}.'
-                                  : (res.reason ?? 'Could not open Clock app.'),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    IconButton(
-                      tooltip: 'Delete plan',
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () async {
-                        final messenger = ScaffoldMessenger.maybeOf(context);
-                        try {
-                          await reminderService.delete(task.id);
-                        } catch (_) {
-                          messenger?.showSnackBar(
-                            const SnackBar(
-                              content: Text('Could not delete plan.'),
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                  ],
+                trailing: IconButton(
+                  tooltip: 'Delete plan',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.maybeOf(context);
+                    try {
+                      await reminderService.delete(task.id);
+                    } catch (_) {
+                      messenger?.showSnackBar(
+                        const SnackBar(
+                          content: Text('Could not delete plan.'),
+                        ),
+                      );
+                    }
+                  },
                 ),
               ),
             );
