@@ -24,6 +24,7 @@ class ReminderService {
     required DateTime dueAt,
     String repeatRule = 'none',
     String sourceType = 'voice',
+    String? sourceId,
     bool isAlarm = false,
     bool setInClockApp = false,
   }) async {
@@ -32,6 +33,7 @@ class ReminderService {
       dueAt: dueAt,
       repeatRule: repeatRule,
       sourceType: sourceType,
+      sourceId: sourceId,
     );
     await _schedule(reminder, isAlarm: isAlarm || setInClockApp);
     ClockAlarmResult? clockResult;
