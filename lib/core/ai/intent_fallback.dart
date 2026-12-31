@@ -7,7 +7,9 @@ import 'package:llamadart/llamadart.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../features/daily_journal/domain/journal_models.dart';
 import '../../features/reminders/domain/reminder_parser.dart';
+import '../voice/devanagari_romanizer.dart';
 import '../voice/lazy_model.dart';
 import 'intent_prompts.dart';
 import 'intent_router.dart';
@@ -244,16 +246,80 @@ class QwenIntentFallback implements IntentFallback {
     );
   }
 
+  /// Asks Qwen to extract structured daily journal fields using [IntentPrompts.journal].
+  Future<JournalExtraction?> parseJournal(String input) async {
+    final json = await generateJson(IntentType.journal, input);
+    return parseJournalJson(json, fallbackTranscript: input);
+  }
+
+  /// Maps strict Qwen journal JSON into a [JournalExtraction].
+  static JournalExtraction? parseJournalJson(
+    Map<String, dynamic>? json, {
+    String fallbackTranscript = '',
+  }) {
+    if (json == null) return null;
+    List<String> stringList(Object? raw) {
+      if (raw is List) {
+        return [
+          for (final item in raw)
+            if (item is String && item.trim().isNotEmpty) item.trim(),
+        ];
+      }
+      if (raw is String && raw.trim().isNotEmpty) return [raw.trim()];
+      return const [];
+    }
+
+    final rawText = json['raw_transcript'];
+    final transcript = rawText is String && rawText.trim().isNotEmpty
+        ? rawText.trim()
+        : fallbackTranscript.trim();
+    final events = stringList(json['events']);
+    final goodDeeds = [
+      ...stringList(json['good_deeds']),
+      ...stringList(json['good_deed']),
+    ];
+    final nextDayPlan = stringList(json['next_day_plan']);
+    final mood = JournalMoodX.fromRaw(json['mood'] as String?);
+    final rawEnergy = json['energy'];
+    final energy = rawEnergy is num
+        ? rawEnergy.round().clamp(1, 5)
+        : null;
+
+    if (events.isEmpty &&
+        goodDeeds.isEmpty &&
+        nextDayPlan.isEmpty &&
+        mood == null &&
+        energy == null) {
+      return null;
+    }
+
+    return JournalExtraction(
+      rawTranscript: transcript,
+      events: events,
+      goodDeeds: goodDeeds,
+      mood: mood,
+      energyScore: energy,
+      nextDayPlan: nextDayPlan,
+      usedLlm: true,
+    );
+  }
+
   /// Sends [input] with the prompt and schema for [intent].
+  /// Always romanizes Devanagari first so Qwen3 stays fast and avoids broken
+  /// mixed diacritics regardless of the user's chosen display script.
   Future<Map<String, dynamic>?> generateJson(IntentType intent, String input) {
     final spec = IntentPrompts.forIntent(intent);
+    final normalizedInput = DevanagariRomanizer.transliterate(input);
     return _model.use((engine) async {
       final messages = [
         LlamaChatMessage.fromText(
           role: LlamaChatRole.system,
           text: spec.systemPrompt,
         ),
-        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: input),
+        LlamaChatMessage.fromText(
+          role: LlamaChatRole.user,
+          text: normalizedInput,
+        ),
       ];
       final params = GenerationParams(
         // The JSON reply is short. Fewer max tokens stops slow runaway text.

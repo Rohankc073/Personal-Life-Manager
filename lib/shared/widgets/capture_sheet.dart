@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ai/intent_router.dart';
 import '../../core/voice/stt_preferences.dart';
+import '../../features/daily_journal/domain/journal_models.dart';
 import 'capture_controller.dart';
 
 Future<void> showCaptureSheet(BuildContext context) =>
@@ -122,7 +123,8 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
 
     final canUseAi =
         (state.intent == IntentType.ledger ||
-            state.intent == IntentType.reminder) &&
+            state.intent == IntentType.reminder ||
+            state.intent == IntentType.journal) &&
         state.inputText.trim().isNotEmpty &&
         !state.isBusy &&
         !state.isRecording;
@@ -241,7 +243,51 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
           ],
           if (state.intent == IntentType.journal) ...[
             const SizedBox(height: 8),
-            const Text('This will save to today\'s journal.'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final mood in JournalMood.values)
+                  ChoiceChip(
+                    avatar: Icon(mood.icon, size: 16),
+                    label: Text(mood.label),
+                    selected: state.journalExtraction?.mood == mood,
+                    onSelected: state.isBusy || state.isRecording
+                        ? null
+                        : (_) => notifier.setJournalMood(mood),
+                  ),
+              ],
+            ),
+            if (state.journalExtraction != null &&
+                state.journalExtraction!.goodDeeds.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Wins: ${state.journalExtraction!.goodDeeds.join(' · ')}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+            if (state.journalExtraction != null &&
+                state.journalExtraction!.nextDayPlan.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Tomorrow (${state.journalExtraction!.nextDayPlan.length}): '
+                '${state.journalExtraction!.nextDayPlan.join(' · ')}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Morning notification for tomorrow\'s plans'),
+                subtitle: const Text(
+                  'Schedules a push notification at 08:00 AM (no alarm).',
+                ),
+                value: state.scheduleMorningNotification,
+                onChanged: state.isBusy || state.isRecording
+                    ? null
+                    : notifier.setScheduleMorningNotification,
+              ),
+            ],
           ],
           if (state.intent == IntentType.ledger) ...[
             const SizedBox(height: 8),
@@ -347,16 +393,11 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
                   ),
               ],
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Set as real Clock alarm'),
-              subtitle: const Text(
-                'Adds it to your phone Clock app (Android) and rings as an alarm.',
-              ),
-              value: state.setInClockApp,
-              onChanged: state.isBusy || state.isRecording
-                  ? null
-                  : notifier.setInClockApp,
+            const SizedBox(height: 8),
+            Text(
+              'Sets a ringing alarm automatically on this phone '
+              '(synced when edited or deleted).',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
           if (state.intent == IntentType.decision) ...[

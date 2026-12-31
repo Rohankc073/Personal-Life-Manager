@@ -57,3 +57,6 @@ app.*.map.json
 .widget_preview/
 devtools_options.yaml
 
+# Local agent skills / customizations
+/.agents/
+

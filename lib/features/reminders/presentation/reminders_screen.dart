@@ -32,7 +32,7 @@ class RemindersScreen extends ConsumerWidget {
                     const SizedBox(height: 4),
                     const Text(
                       'Example: kal subah 8 baje doodh lana hai. '
-                      'The alarm is set on this phone.',
+                      'The alarm is set automatically on this phone.',
                     ),
                     const SizedBox(height: 12),
                     FilledButton.icon(
@@ -88,55 +88,27 @@ class RemindersScreen extends ConsumerWidget {
                           ),
                           subtitle: Text(
                             '${_formatDue(due)}'
+                            '${reminder.sourceType == 'journal' ? ' · Notification' : ' · Alarm'}'
                             '${reminder.repeatRule == null ? '' : ' · ${reminder.repeatRule}'}',
                           ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: 'Set in Clock app',
-                                icon: const Icon(Icons.alarm_add_outlined),
-                                onPressed: () async {
-                                  final messenger = ScaffoldMessenger.maybeOf(
-                                    context,
-                                  );
-                                  final res = await service.openInClockApp(
-                                    reminder,
-                                  );
-                                  messenger?.showSnackBar(
-                                    SnackBar(
+                          trailing: IconButton(
+                            tooltip: 'Delete reminder',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () async {
+                              try {
+                                await service.delete(reminder.id);
+                              } catch (_) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
                                       content: Text(
-                                        res.ok
-                                            ? 'Opened Clock alarm for ${reminder.title}.'
-                                            : (res.reason ??
-                                                  'Could not open Clock app.'),
+                                        'Could not delete reminder.',
                                       ),
                                     ),
                                   );
-                                },
-                              ),
-                              IconButton(
-                                tooltip: 'Delete reminder',
-                                icon: const Icon(Icons.delete_outline),
-                                onPressed: () async {
-                                  try {
-                                    await service.delete(reminder.id);
-                                  } catch (_) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Could not delete reminder.',
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  }
-                                },
-                              ),
-                            ],
+                                }
+                              }
+                            },
                           ),
                         );
                       },

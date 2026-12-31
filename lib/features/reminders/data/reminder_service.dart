@@ -1,61 +1,41 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
-import '../../../core/notifications/clock_alarm_service.dart';
 import '../../../core/notifications/notification_service.dart';
 import 'reminder_repository.dart';
 
 class ReminderService {
   ReminderService(
     this._repository,
-    this._notifications, [
-    this._clockAlarm = const ClockAlarmService(),
-  ]);
+    this._notifications,
+  );
 
   final ReminderRepository _repository;
   final NotificationService _notifications;
-  final ClockAlarmService _clockAlarm;
 
-  /// Creates the reminder and schedules an alarm notification.
-  /// When [setInClockApp] is true on Android, also registers a real alarm in
-  /// the system Clock app and returns that result.
-  Future<({String id, ClockAlarmResult? clockResult})> create({
+  /// Creates the reminder and schedules an app-owned alarm (for reminders)
+  /// or a normal push notification (for `sourceType == 'journal'`).
+  ///
+  /// App-owned alarms stay 100% synced on create, edit, complete, and delete.
+  Future<String> create({
     required String title,
     required DateTime dueAt,
     String repeatRule = 'none',
     String sourceType = 'voice',
-    bool isAlarm = false,
-    bool setInClockApp = false,
+    String? sourceId,
+    bool? isAlarm,
   }) async {
+    final useAlarm = isAlarm ?? (sourceType != 'journal');
+
     final reminder = await _repository.add(
       title: title,
       dueAt: dueAt,
       repeatRule: repeatRule,
       sourceType: sourceType,
+      sourceId: sourceId,
     );
-    await _schedule(reminder, isAlarm: isAlarm || setInClockApp);
-    ClockAlarmResult? clockResult;
-    if (setInClockApp) {
-      clockResult = await _clockAlarm.setClockAlarm(
-        at: dueAt.toLocal(),
-        label: title,
-        repeatRule: repeatRule == 'none' ? null : repeatRule,
-      );
-    }
-    return (id: reminder.id, clockResult: clockResult);
-  }
-
-  /// Sends an existing reminder to the Android system Clock app.
-  Future<ClockAlarmResult> openInClockApp(
-    TasksReminder reminder, {
-    bool skipUi = false,
-  }) {
-    return _clockAlarm.setClockAlarm(
-      at: reminder.dueAt.toLocal(),
-      label: reminder.title,
-      repeatRule: reminder.repeatRule,
-      skipUi: skipUi,
-    );
+    await _schedule(reminder, isAlarm: useAlarm);
+    return reminder.id;
   }
 
   Future<void> update({
@@ -74,7 +54,9 @@ class ReminderService {
       repeatRule: repeatRule,
     );
     final updated = await _repository.getById(id);
-    if (updated != null) await _schedule(updated);
+    if (updated != null) {
+      await _schedule(updated, isAlarm: updated.sourceType != 'journal');
+    }
   }
 
   Future<void> setCompleted(String id, bool completed) async {
@@ -84,7 +66,9 @@ class ReminderService {
     await _repository.setCompleted(id, completed);
     if (!completed) {
       final updated = await _repository.getById(id);
-      if (updated != null) await _schedule(updated);
+      if (updated != null) {
+        await _schedule(updated, isAlarm: updated.sourceType != 'journal');
+      }
     }
   }
 
@@ -164,6 +148,5 @@ final reminderServiceProvider = Provider<ReminderService>(
   (ref) => ReminderService(
     ref.watch(reminderRepositoryProvider),
     ref.watch(notificationServiceProvider),
-    ref.watch(clockAlarmServiceProvider),
   ),
 );
