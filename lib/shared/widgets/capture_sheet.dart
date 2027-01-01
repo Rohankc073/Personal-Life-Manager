@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/ai/intent_router.dart';
 import '../../core/voice/stt_preferences.dart';
 import '../../features/daily_journal/domain/journal_models.dart';
+import '../theme/app_theme.dart';
+import 'app_components.dart';
 import 'capture_controller.dart';
 
 Future<void> showCaptureSheet(BuildContext context) =>
@@ -14,7 +16,8 @@ Future<void> showCaptureSheet(BuildContext context) =>
       builder: (_) => const CaptureSheet(),
     );
 
-/// Speak first, review the transcript, then save. Typing stays optional.
+/// Universal voice-first capture sheet. Accepts any kind of speech or text and
+/// detects Journal, Khata, Reminder, or Decision intent dynamically.
 class CaptureSheet extends ConsumerStatefulWidget {
   const CaptureSheet({super.key});
 
@@ -99,12 +102,42 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
   }
 
   static String _formatDue(DateTime? due) {
-    if (due == null) return 'Choose date and time';
+    if (due == null) return 'Choose date & time';
     final local = due.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(local.day)}/${two(local.month)}/${local.year} '
         '${two(local.hour)}:${two(local.minute)}';
   }
+
+  static (String label, IconData icon, Color color, Color bg) _intentMeta(
+    IntentType intent,
+  ) =>
+      switch (intent) {
+        IntentType.journal => (
+          'Journal Reflection',
+          Icons.menu_book_rounded,
+          AppTheme.slate,
+          AppTheme.goldContainer,
+        ),
+        IntentType.ledger => (
+          'Khata Entry',
+          Icons.account_balance_wallet_rounded,
+          AppTheme.receivable,
+          AppTheme.receivableBg,
+        ),
+        IntentType.reminder => (
+          'Reminder & Alarm',
+          Icons.alarm_rounded,
+          AppTheme.accentBlue,
+          AppTheme.accentBlueBg,
+        ),
+        IntentType.decision => (
+          'Faisla (Decision)',
+          Icons.balance_rounded,
+          AppTheme.accentPurple,
+          AppTheme.accentPurpleBg,
+        ),
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -112,6 +145,7 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
     final notifier = ref.read(captureControllerProvider.notifier);
     final sttPrefs = ref.watch(sttPreferencesProvider).value;
     final script = sttPrefs?.outputScript ?? SttOutputScript.roman;
+    final theme = Theme.of(context);
 
     ref.listen<CaptureState>(captureControllerProvider, (_, next) {
       _sync(_input, next.inputText);
@@ -132,319 +166,507 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
         _showTyping || state.inputText.trim().isNotEmpty || state.error != null;
     final voiceEnabled = !state.isBusy;
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
-        16 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'What do you want to say?',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            state.isRecording
-                ? 'Listening... Tap stop when you finish.'
-                : 'Tap the mic and speak. Typing is optional.',
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: voiceEnabled
-                ? (state.isRecording
-                      ? notifier.stopRecording
-                      : notifier.startRecording)
-                : null,
-            icon: Icon(state.isRecording ? Icons.stop : Icons.mic),
-            label: Text(
-              state.isRecording
-                  ? 'Stop and transcribe'
-                  : state.isTranscribing
-                  ? 'Transcribing...'
-                  : state.audioQueued
-                  ? 'Speak again'
-                  : 'Tap to speak',
-            ),
-          ),
-          if (state.isTranscribing) ...[
-            const SizedBox(height: 8),
-            const LinearProgressIndicator(),
-          ],
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              const Text('Voice text:'),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('Roman'),
-                selected: script == SttOutputScript.roman,
-                onSelected: state.isBusy || state.isRecording
-                    ? null
-                    : (_) => ref
-                          .read(sttPreferencesProvider.notifier)
-                          .setOutputScript(SttOutputScript.roman),
-              ),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('Mixed'),
-                selected: script == SttOutputScript.mixed,
-                onSelected: state.isBusy || state.isRecording
-                    ? null
-                    : (_) => ref
-                          .read(sttPreferencesProvider.notifier)
-                          .setOutputScript(SttOutputScript.mixed),
-              ),
-            ],
-          ),
-          if (state.infoMessage != null) ...[
-            const SizedBox(height: 8),
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          18,
+          4,
+          18,
+          20 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Text(
-              state.infoMessage!,
-              style: TextStyle(color: Theme.of(context).colorScheme.primary),
+              'Speak anything',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleLarge,
             ),
-          ],
-          if (state.error != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              state.error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ],
-          const SizedBox(height: 4),
-          TextButton(
-            onPressed: state.isBusy || state.isRecording
-                ? null
-                : () => setState(() => _showTyping = !_showTyping),
-            child: Text(_showTyping ? 'Hide typing' : 'Type instead'),
-          ),
-          if (showInput) ...[
             const SizedBox(height: 4),
-            TextField(
-              controller: _input,
-              autofocus: _showTyping,
-              enabled: !state.isBusy && !state.isRecording,
-              maxLines: state.intent == IntentType.journal ? 4 : null,
-              decoration: InputDecoration(
-                hintText: state.intent == IntentType.journal
-                    ? 'Your journal entry'
-                    : 'Try: Ramesh ko 1500 diye',
-              ),
-              onChanged: notifier.onInputChanged,
-            ),
-          ],
-          if (state.intent != null) ...[
-            const SizedBox(height: 12),
-            Text('Intent: ${state.intent!.name}'),
-          ],
-          if (state.intent == IntentType.journal) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final mood in JournalMood.values)
-                  ChoiceChip(
-                    avatar: Icon(mood.icon, size: 16),
-                    label: Text(mood.label),
-                    selected: state.journalExtraction?.mood == mood,
-                    onSelected: state.isBusy || state.isRecording
-                        ? null
-                        : (_) => notifier.setJournalMood(mood),
-                  ),
-              ],
-            ),
-            if (state.journalExtraction != null &&
-                state.journalExtraction!.goodDeeds.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Wins: ${state.journalExtraction!.goodDeeds.join(' · ')}',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-            if (state.journalExtraction != null &&
-                state.journalExtraction!.nextDayPlan.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Tomorrow (${state.journalExtraction!.nextDayPlan.length}): '
-                '${state.journalExtraction!.nextDayPlan.join(' · ')}',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Morning notification for tomorrow\'s plans'),
-                subtitle: const Text(
-                  'Schedules a push notification at 08:00 AM (no alarm).',
-                ),
-                value: state.scheduleMorningNotification,
-                onChanged: state.isBusy || state.isRecording
-                    ? null
-                    : notifier.setScheduleMorningNotification,
-              ),
-            ],
-          ],
-          if (state.intent == IntentType.ledger) ...[
-            const SizedBox(height: 8),
-            TextField(
-              controller: _contact,
-              enabled: !state.isBusy && !state.isRecording,
-              decoration: const InputDecoration(
-                labelText: 'Person / shop',
-                hintText: 'Ramesh or General',
-              ),
-              onChanged: notifier.updateContactName,
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _amount,
-              enabled: !state.isBusy && !state.isRecording,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(
-                labelText: 'Amount (₹)',
-                hintText: '1500 or 1500.50',
-                errorText: state.amountInvalid
-                    ? 'Enter an amount like 500 or 1500.50'
-                    : null,
-              ),
-              onChanged: notifier.updateAmountText,
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final type in EntryType.values)
-                  ChoiceChip(
-                    label: Text(type.name),
-                    selected: state.entryType == type,
-                    onSelected: state.isBusy || state.isRecording
-                        ? null
-                        : (_) => notifier.setEntryType(type),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _note,
-              enabled: !state.isBusy && !state.isRecording,
-              decoration: const InputDecoration(labelText: 'Note (optional)'),
-              onChanged: notifier.updateNote,
-            ),
-          ],
-          if (state.intent == IntentType.reminder) ...[
-            const SizedBox(height: 8),
-            TextField(
-              controller: _reminderTitle,
-              enabled: !state.isBusy && !state.isRecording,
-              decoration: const InputDecoration(
-                labelText: 'Reminder title',
-                hintText: 'Doodh lana',
-              ),
-              onChanged: notifier.updateReminderTitle,
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: state.isBusy || state.isRecording
-                      ? null
-                      : () => _pickDate(state),
-                  icon: const Icon(Icons.calendar_today),
-                  label: const Text('Date'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: state.isBusy || state.isRecording
-                      ? null
-                      : () => _pickTime(state),
-                  icon: const Icon(Icons.access_time),
-                  label: const Text('Time'),
-                ),
-                Text(_formatDue(state.reminderDueAt)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final rule in const [
-                  'none',
-                  'daily',
-                  'weekly',
-                  'monthly',
-                  'yearly',
-                ])
-                  ChoiceChip(
-                    label: Text(rule),
-                    selected: state.reminderRepeat == rule,
-                    onSelected: state.isBusy || state.isRecording
-                        ? null
-                        : (_) => notifier.updateReminderRepeat(rule),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
             Text(
-              'Sets a ringing alarm automatically on this phone '
-              '(synced when edited or deleted).',
-              style: Theme.of(context).textTheme.bodySmall,
+              state.isRecording
+                  ? 'Listening… tap stop when you finish.'
+                  : 'Journal, Khata, or Reminder — detected automatically.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(fontSize: 13),
             ),
-          ],
-          if (state.intent == IntentType.decision) ...[
-            const SizedBox(height: 8),
-            const Text('Decision capture is next. Your text is ready to use.'),
-          ],
-          if (canUseAi) ...[
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: notifier.askAi,
-              icon: state.isAskingAi
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.smart_toy_outlined),
-              label: Text(
-                state.isAskingAi
-                    ? 'Qwen soch raha hai...'
-                    : 'Ask Qwen AI (offline)',
+            const SizedBox(height: 18),
+
+            // Central big mic trigger
+            Center(
+              child: Semantics(
+                button: true,
+                label: state.isRecording
+                    ? 'Stop and transcribe'
+                    : 'Start voice recording',
+                child: Material(
+                  color: state.isRecording ? AppTheme.payable : AppTheme.slate,
+                  shape: CircleBorder(
+                    side: BorderSide(
+                      color: state.isRecording
+                          ? AppTheme.payableBg
+                          : AppTheme.gold,
+                      width: 3,
+                    ),
+                  ),
+                  elevation: 4,
+                  shadowColor: (state.isRecording
+                          ? AppTheme.payable
+                          : AppTheme.slate)
+                      .withValues(alpha: 0.3),
+                  child: InkWell(
+                    onTap: voiceEnabled
+                        ? (state.isRecording
+                              ? notifier.stopRecording
+                              : notifier.startRecording)
+                        : null,
+                    customBorder: const CircleBorder(),
+                    child: SizedBox(
+                      width: 82,
+                      height: 82,
+                      child: state.isTranscribing
+                          ? const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 3,
+                                color: AppTheme.gold,
+                              ),
+                            )
+                          : Icon(
+                              state.isRecording
+                                  ? Icons.stop_rounded
+                                  : Icons.mic_rounded,
+                              size: 38,
+                              color: state.isRecording
+                                  ? Colors.white
+                                  : AppTheme.gold,
+                            ),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ],
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: state.canSave ? _save : null,
-            child: state.isSaving
-                ? const Row(
-                    mainAxisSize: MainAxisSize.min,
+            const SizedBox(height: 10),
+            Text(
+              state.isRecording
+                  ? 'Tap to stop'
+                  : state.isTranscribing
+                  ? 'Transcribing offline…'
+                  : state.audioQueued
+                  ? 'Tap to speak again'
+                  : 'Tap to record',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: state.isRecording
+                    ? AppTheme.payable
+                    : AppTheme.mutedText,
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // Roman / Mixed script picker
+            Center(
+              child: SegmentedButton<SttOutputScript>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: SttOutputScript.roman,
+                    label: Text('Roman'),
+                  ),
+                  ButtonSegment(
+                    value: SttOutputScript.mixed,
+                    label: Text('Mixed हिंदी'),
+                  ),
+                ],
+                selected: {script},
+                onSelectionChanged: state.isBusy || state.isRecording
+                    ? null
+                    : (selection) => ref
+                          .read(sttPreferencesProvider.notifier)
+                          .setOutputScript(selection.first),
+              ),
+            ),
+
+            if (state.infoMessage != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.goldContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  state.infoMessage!,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.slate,
+                  ),
+                ),
+              ),
+            ],
+            if (state.error != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.payableBg,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  state.error!,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.payable,
+                  ),
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 6),
+            Center(
+              child: TextButton.icon(
+                onPressed: state.isBusy || state.isRecording
+                    ? null
+                    : () => setState(() => _showTyping = !_showTyping),
+                icon: Icon(
+                  _showTyping ? Icons.keyboard_hide_outlined : Icons.edit_outlined,
+                  size: 17,
+                ),
+                label: Text(_showTyping ? 'Hide typing' : 'Type instead'),
+              ),
+            ),
+
+            if (showInput) ...[
+              TextField(
+                controller: _input,
+                autofocus: _showTyping,
+                enabled: !state.isBusy && !state.isRecording,
+                maxLines: state.intent == IntentType.journal ? 4 : null,
+                decoration: InputDecoration(
+                  hintText: state.intent == IntentType.journal
+                      ? 'Your journal reflection…'
+                      : 'e.g. Ramesh ko 500 diya · Kal 8 baje gym',
+                ),
+                onChanged: notifier.onInputChanged,
+              ),
+            ],
+
+            if (state.intent != null) ...[
+              const SizedBox(height: 12),
+              Builder(
+                builder: (context) {
+                  final (label, icon, color, bg) = _intentMeta(state.intent!);
+                  return Row(
                     children: [
-                      SizedBox(
+                      const Text(
+                        'Detected:',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.mutedText,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      StatusPill(
+                        label: label,
+                        icon: icon,
+                        color: color,
+                        backgroundColor: bg,
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
+
+            if (state.intent == IntentType.journal) ...[
+              const SizedBox(height: 10),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final mood in JournalMood.values)
+                            ChoiceChip(
+                              avatar: Icon(mood.icon, size: 16),
+                              label: Text(mood.label),
+                              selected: state.journalExtraction?.mood == mood,
+                              onSelected: state.isBusy || state.isRecording
+                                  ? null
+                                  : (_) => notifier.setJournalMood(mood),
+                            ),
+                        ],
+                      ),
+                      if (state.journalExtraction != null &&
+                          state.journalExtraction!.goodDeeds.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Wins: ${state.journalExtraction!.goodDeeds.join(' · ')}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppTheme.receivable,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                      if (state.journalExtraction != null &&
+                          state.journalExtraction!.nextDayPlan.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Tomorrow (${state.journalExtraction!.nextDayPlan.length}): '
+                          '${state.journalExtraction!.nextDayPlan.join(' · ')}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 4),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Morning notification for tomorrow\'s plans',
+                          ),
+                          subtitle: const Text(
+                            'Push notification at 08:00 AM (no alarm).',
+                          ),
+                          value: state.scheduleMorningNotification,
+                          onChanged: state.isBusy || state.isRecording
+                              ? null
+                              : notifier.setScheduleMorningNotification,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+
+            if (state.intent == IntentType.ledger) ...[
+              const SizedBox(height: 10),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: _contact,
+                        enabled: !state.isBusy && !state.isRecording,
+                        decoration: const InputDecoration(
+                          labelText: 'Person / shop',
+                          hintText: 'Ramesh or General',
+                        ),
+                        onChanged: notifier.updateContactName,
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _amount,
+                        enabled: !state.isBusy && !state.isRecording,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'Amount (₹)',
+                          hintText: '1500 or 1500.50',
+                          errorText: state.amountInvalid
+                              ? 'Enter an amount like 500 or 1500.50'
+                              : null,
+                        ),
+                        onChanged: notifier.updateAmountText,
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final type in EntryType.values)
+                            ChoiceChip(
+                              label: Text(
+                                type == EntryType.lena
+                                    ? 'Lena'
+                                    : (type == EntryType.dena
+                                          ? 'Dena'
+                                          : 'Expense'),
+                              ),
+                              selected: state.entryType == type,
+                              selectedColor: type == EntryType.lena
+                                  ? AppTheme.receivableBg
+                                  : (type == EntryType.dena
+                                        ? AppTheme.payableBg
+                                        : AppTheme.goldContainer),
+                              onSelected: state.isBusy || state.isRecording
+                                  ? null
+                                  : (_) => notifier.setEntryType(type),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _note,
+                        enabled: !state.isBusy && !state.isRecording,
+                        decoration: const InputDecoration(
+                          labelText: 'Note (optional)',
+                        ),
+                        onChanged: notifier.updateNote,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+
+            if (state.intent == IntentType.reminder) ...[
+              const SizedBox(height: 10),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: _reminderTitle,
+                        enabled: !state.isBusy && !state.isRecording,
+                        decoration: const InputDecoration(
+                          labelText: 'Reminder title',
+                          hintText: 'Doodh lana',
+                        ),
+                        onChanged: notifier.updateReminderTitle,
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: state.isBusy || state.isRecording
+                                ? null
+                                : () => _pickDate(state),
+                            icon: const Icon(Icons.calendar_today, size: 16),
+                            label: const Text('Date'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: state.isBusy || state.isRecording
+                                ? null
+                                : () => _pickTime(state),
+                            icon: const Icon(Icons.access_time, size: 16),
+                            label: const Text('Time'),
+                          ),
+                          Text(
+                            _formatDue(state.reminderDueAt),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final rule in const [
+                            'none',
+                            'daily',
+                            'weekly',
+                            'monthly',
+                            'yearly',
+                          ])
+                            ChoiceChip(
+                              label: Text(rule),
+                              selected: state.reminderRepeat == rule,
+                              onSelected: state.isBusy || state.isRecording
+                                  ? null
+                                  : (_) => notifier.updateReminderRepeat(rule),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Sets a ringing alarm automatically on this phone '
+                        '(synced when edited or deleted).',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+
+            if (state.intent == IntentType.decision) ...[
+              const SizedBox(height: 10),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Text(
+                    'Faisla (Decision Engine) is coming soon. Your text is '
+                    'ready to use once it launches.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ),
+            ],
+
+            if (canUseAi) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: notifier.askAi,
+                icon: state.isAskingAi
+                    ? const SizedBox(
                         width: 16,
                         height: 16,
                         child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                      SizedBox(width: 8),
-                      Text('Saving...'),
-                    ],
-                  )
-                : Text(switch (state.intent) {
-                    IntentType.journal => 'Save to journal',
-                    IntentType.reminder => 'Save reminder',
-                    _ => 'Save to ledger',
-                  }),
-          ),
-        ],
+                      )
+                    : const Icon(Icons.auto_awesome_outlined, size: 18),
+                label: Text(
+                  state.isAskingAi
+                      ? 'Qwen is thinking…'
+                      : 'Refine with Qwen AI (offline)',
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: state.canSave ? _save : null,
+              child: state.isSaving
+                  ? const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        ),
+                        SizedBox(width: 8),
+                        Text('Saving…'),
+                      ],
+                    )
+                  : Text(switch (state.intent) {
+                      IntentType.journal => 'Save to journal',
+                      IntentType.reminder => 'Set alarm & save',
+                      _ => 'Save to khata',
+                    }),
+            ),
+          ],
+        ),
       ),
     );
   }
