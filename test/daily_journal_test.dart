@@ -681,6 +681,7 @@ void main() {
               AsyncError(Exception('db boom'), StackTrace.current),
             ),
             journalTasksProvider.overrideWith((ref) => Stream.value(const [])),
+            journalEntriesProvider.overrideWith((ref) => Stream.value(const [])),
             journalInsightsProvider(7).overrideWithValue(
               const AsyncData(
                 JournalInsights(

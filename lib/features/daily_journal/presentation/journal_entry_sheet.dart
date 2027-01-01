@@ -200,7 +200,9 @@ class _JournalEntrySheetState extends ConsumerState<JournalEntrySheet> {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.viewInsetsOf(context).bottom;
-    return SingleChildScrollView(
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -376,6 +378,7 @@ class _JournalEntrySheetState extends ConsumerState<JournalEntrySheet> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

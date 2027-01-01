@@ -142,6 +142,37 @@ class ReminderRepository {
     });
   }
 
+  /// Soft-deletes all active reminders/to-dos in one transaction and returns
+  /// them so callers can cancel scheduled OS alarms and notifications.
+  Future<List<TasksReminder>> deleteAll() async {
+    final now = DateTime.now().toUtc();
+    return _db.transaction(() async {
+      final rows = await (_db.select(_db.tasksReminders)
+            ..where((r) => r.isDeleted.equals(false)))
+          .get();
+      for (final row in rows) {
+        await (_db.update(_db.tasksReminders)
+              ..where((r) => r.id.equals(row.id)))
+            .write(
+              TasksRemindersCompanion(
+                isDeleted: const Value(true),
+                updatedAt: Value(now),
+                syncStatus: const Value('pending'),
+              ),
+            );
+        await _db.into(_db.syncQueue).insert(
+              SyncQueueCompanion.insert(
+                targetTable: 'tasks_reminders',
+                recordId: row.id,
+                operation: 'DELETE',
+                payloadJson: jsonEncode({'id': row.id}),
+              ),
+            );
+      }
+      return rows;
+    });
+  }
+
   Stream<List<TasksReminder>> watchAll() =>
       (_db.select(_db.tasksReminders)
             ..where((r) => r.isDeleted.equals(false))

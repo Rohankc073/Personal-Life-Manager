@@ -207,6 +207,105 @@ class LedgerRepository {
     });
   }
 
+  /// Soft-deletes a contact and all of its ledger entries in one transaction.
+  Future<void> deleteContact(String contactId) async {
+    final now = DateTime.now().toUtc();
+    await _db.transaction(() async {
+      final entries = await (_db.select(_db.ledgerEntries)
+            ..where(
+              (e) =>
+                  e.contactId.equals(contactId) & e.isDeleted.equals(false),
+            ))
+          .get();
+      for (final entry in entries) {
+        await (_db.update(_db.ledgerEntries)
+              ..where((e) => e.id.equals(entry.id)))
+            .write(
+              LedgerEntriesCompanion(
+                isDeleted: const Value(true),
+                updatedAt: Value(now),
+                syncStatus: const Value('pending'),
+              ),
+            );
+        await _db.into(_db.syncQueue).insert(
+              SyncQueueCompanion.insert(
+                targetTable: 'ledger_entries',
+                recordId: entry.id,
+                operation: 'DELETE',
+                payloadJson: jsonEncode({'id': entry.id}),
+              ),
+            );
+      }
+      await (_db.update(_db.contacts)..where((c) => c.id.equals(contactId)))
+          .write(
+            ContactsCompanion(
+              isDeleted: const Value(true),
+              updatedAt: Value(now),
+              syncStatus: const Value('pending'),
+            ),
+          );
+      await _db.into(_db.syncQueue).insert(
+            SyncQueueCompanion.insert(
+              targetTable: 'contacts',
+              recordId: contactId,
+              operation: 'DELETE',
+              payloadJson: jsonEncode({'id': contactId}),
+            ),
+          );
+    });
+  }
+
+  /// Soft-deletes every active contact and ledger entry in one transaction.
+  Future<int> deleteAll() async {
+    final now = DateTime.now().toUtc();
+    return _db.transaction(() async {
+      final entries = await (_db.select(_db.ledgerEntries)
+            ..where((e) => e.isDeleted.equals(false)))
+          .get();
+      for (final entry in entries) {
+        await (_db.update(_db.ledgerEntries)
+              ..where((e) => e.id.equals(entry.id)))
+            .write(
+              LedgerEntriesCompanion(
+                isDeleted: const Value(true),
+                updatedAt: Value(now),
+                syncStatus: const Value('pending'),
+              ),
+            );
+        await _db.into(_db.syncQueue).insert(
+              SyncQueueCompanion.insert(
+                targetTable: 'ledger_entries',
+                recordId: entry.id,
+                operation: 'DELETE',
+                payloadJson: jsonEncode({'id': entry.id}),
+              ),
+            );
+      }
+      final allContacts = await (_db.select(_db.contacts)
+            ..where((c) => c.isDeleted.equals(false)))
+          .get();
+      for (final contact in allContacts) {
+        await (_db.update(_db.contacts)..where((c) => c.id.equals(contact.id)))
+            .write(
+              ContactsCompanion(
+                isDeleted: const Value(true),
+                updatedAt: Value(now),
+                syncStatus: const Value('pending'),
+              ),
+            );
+        await _db.into(_db.syncQueue).insert(
+              SyncQueueCompanion.insert(
+                targetTable: 'contacts',
+                recordId: contact.id,
+                operation: 'DELETE',
+                payloadJson: jsonEncode({'id': contact.id}),
+              ),
+            );
+      }
+      return entries.length;
+    });
+  }
+
   /// Soft-deletes an entry and queues the delete for sync.
   Future<void> deleteEntry(String id) async {
     final now = DateTime.now().toUtc();
