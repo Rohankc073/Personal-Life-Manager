@@ -1,6 +1,6 @@
 # Personal Life Manager: progress
 
-Last updated: 31 Dec 2026
+Last updated: 1 Jan 2027
 
 ## How to keep this file
 
@@ -31,9 +31,9 @@ Percentages count items, not effort. The unstarted items are often the harder on
 | Release checks | 0 | 0 | 4 | 4 | 0% |
 | **MVP total** | **7** | **22** | **15** | **44** | **16%** |
 
-**Current state:** Khata, local parsing, contact grouping with manual edits, the offline Qwen fallback, and the Daily Journal module are written and merged on `main` (`0a6d7db`). The capture sheet is voice-first: tapping the mic records a 16 kHz mono WAV, tries **AksharSTT v4** first (29.5 MB `.cact` via the native Cactus 4.2.2 C bridge, with Lite v4 20.4 MB option), then Whisper.cpp tiny/base as fallback. Users pick **Roman (Hinglish)** or **Mixed (हिंदी + English)** STT output on first launch and can toggle it anytime from the capture sheet (`DevanagariRomanizer` handles Roman output offline until AksharSTT Phase 5 ships). If no speech model is available, raw audio is queued in encrypted local storage. All offline parsing & transliteration word lists live in one JSON language pack (`assets/nlp/hi_en.json`) read by the shared `lib/core/nlp/` engine (`docs/NLP_LANGUAGE_PACKS.md`). Reminders auto-set **app-owned `alarms_v2` ringing alarms** (`setAlarmClock` + `FLAG_INSISTENT` + full-screen intent, 100% synced on edit/complete/delete; external Clock app dependency removed), while Daily Journal to-dos schedule **normal push notifications only** (`journal_todos_v1`).
+**Current state:** Khata, local parsing, contact grouping with manual edits, the offline Qwen fallback, the Daily Journal module, and the Material 3 UI overhaul are written and merged on `main` (`d1858ea`). The app uses one docked **`Speak anything`** button above the 5-tab `NavigationBar` (`SafeArea(top: false)` so nothing overlaps content or Android navigation keys), with dynamic intent detection inside `CaptureSheet` (`Journal`, `Khata`, `Reminder`, `Faisla`). Khata displays overall and per-contact **solid green (`Lena`) / red (`Dena`) cards**, Reminders and Journal Next-Day use **unified bullet-point lists**, Vault & Faisla have polished **Coming Soon** pages, and every active screen includes **delete-all and per-item delete** actions. Voice-first capture tries **AksharSTT v4** first (`29.5 MB .cact`), then Whisper.cpp tiny/base fallback, with Roman/Mixed output toggle and encrypted local audio queue. All offline word lists live in `assets/nlp/hi_en.json` (`docs/NLP_LANGUAGE_PACKS.md`). Reminders auto-set **app-owned `alarms_v2` ringing alarms** (external Clock app removed), while journal to-dos schedule **normal push notifications only** (`journal_todos_v1`).
 
-**Next milestone:** gather on-device feedback from SM-M146B (AksharSTT Roman/Mixed, app-owned `alarms_v2`, journal same-day merge + morning notifications, Qwen3-1.7B speed/RAM), build the remaining offline MVP modules (**Document Vault**, **Decision Engine**, and **App Lock**), then run a unified flow and presentation pass. After that, test `./tool/install.sh --ios --team TEAM_ID` on a Mac.
+**Next milestone:** verify STT engine transparency (`AksharSTT v4` vs `Whisper` fallback badge in `CaptureSheet`) and updated UI on SM-M146B, then build the remaining offline MVP modules (**Document Vault** with `PP-OCRv5` Devanagari Mobile ONNX / ML Kit, **Decision Engine** using deterministic scorecard math, and **App Lock**). After that, test `./tool/install.sh --ios --team TEAM_ID` on a Mac.
 
 ## MVP (Phase 1, months 1 to 3)
 
@@ -45,7 +45,7 @@ Percentages count items, not effort. The unstarted items are often the harder on
 | 🟡 | Android and iOS permissions and settings | Patcher tried on Flutter 3.50.4 templates only. Android `largeHeap` added; iOS target raised to 16.4 for llamadart, not built |
 | ✅ | First run on an Android phone | Ran; reported slow 4B model, 6 GB crash and double-save bug. Release APK with 1.7B installed again on SM-M146B; fixes need an in-app re-test |
 | ⬜ | First run on an iPhone | Needs the Mac |
-| 🟡 | Navigation and theme | Written, not fully checked |
+| 🟡 | Navigation and theme | Material 3 Slate/Gold/Off-White theme (`NotoSans` + `NotoSansDevanagari`), docked universal `Speak anything` button inside `SafeArea(top: false)`, 5-tab `NavigationBar`, and Vault/Faisla Coming Soon pages merged on `main` (`d1858ea`); 47/47 tests pass, phone re-check pending |
 | 🟡 | Encrypted database, 6 tables | Written and opened on Android phone; contact migration needs a full check |
 | 🟡 | App lock (PIN, biometric) | Service written, not connected, no app PIN |
 | 🟡 | Languages: Hindi, Hinglish, English | Starter strings, no loader |
@@ -55,7 +55,7 @@ Percentages count items, not effort. The unstarted items are often the harder on
 |---|---|---|
 | 🟡 | Voice recording | Recorder connected to voice-first journal capture; encrypted queue written; phone check pending |
 | 🟡 | Extract events, good deeds, mood, tomorrow's plan | Offline rules (`JournalExtractor`) + Qwen3-1.7B JSON fallback (always romanized via `DevanagariRomanizer`); 8/8 valid JSON in live eval, unit tests pass; phone check pending |
-| 🟡 | Next-day to-do cards | Atomic same-day merge/reconciliation in `JournalRepository.upsertDayWithPlans` (`sourceType: 'journal'`, preserves completed tasks, soft-deletes & cancels notifications on edit/delete) and morning **push notifications only** (`journal_todos_v1`, never alarms) with time picker; phone check pending |
+| 🟡 | Next-day to-do cards | Atomic same-day merge/reconciliation in `JournalRepository.upsertDayWithPlans`, unified bullet-point list UI with progress bar, clear-all/per-item deletes, and morning **push notifications only** (`journal_todos_v1`, never alarms); phone check pending |
 | 🟡 | Daily timeline | Date-scoped SQL streams merging voice journals, ledger entries, vault bills, decisions, and plans per local calendar day with Edit/Delete actions and explicit async states; phone check pending |
 | 🟡 | Weekly and monthly insights | Local on-device 7d/30d streak, wins, dominant mood, `fl_chart` mood trend, and completed vs carried-over vs upcoming plans (capped at tomorrow); 35-day simulation & widget tests pass; phone check pending |
 
@@ -73,7 +73,7 @@ Percentages count items, not effort. The unstarted items are often the harder on
 |---|---|---|
 | ✅ | Money stored and formatted as paise | Logic tests in plain Dart |
 | 🟡 | Save and list ledger entries | Used on Android phone; capture save now uses a Riverpod double-tap guard, not re-tested on phone |
-| 🟡 | Green/red cards with totals per contact | Grouped contact list with net balance written; analyze/tests pass, UI not viewed |
+| 🟡 | Green/red cards with totals per contact | Overall **solid green (`Lena`) / red (`Dena`)** summary cards, net balance strip, and full-color solid green/red per-contact cards with delete-all and per-contact delete (`d05fd98`); widget tests pass, phone re-check pending |
 | 🟡 | Edit and delete ledger entries, set balance by hand | Contact detail screen and repository written; in-memory Drift test passed earlier, not run on phone |
 | ✅ | WhatsApp Udhaar card | Pure Flutter 360×450 card with Noto Sans + Devanagari fonts, 3 presets, live editor, deterministic high-DPI PNG exporter, and `share_plus` share sheet; 25 tests pass and verified on SM-M146B |
 | 🟡 | Local alarms | App-owned `alarms_v2` ringing channel only (`setAlarmClock`, alarm audio stream, full-screen intent, `FLAG_INSISTENT`, `BootReceiver`) + iOS time-sensitive notifications; external Clock app dependency removed for 100% create/edit/complete/delete sync; phone test pending |
@@ -120,6 +120,19 @@ All ⬜: Marathi, Gujarati, Tamil, Telugu; family shared space; SMS parsing; nat
 - Confirm answer speed and memory use of Qwen3 1.7B on the 6 GB Android phone. Download size is confirmed (~1.1 GB) and the model pushes over USB.
 
 ## Log
+
+### 1 Jan 2027
+- **Complete Material 3 UI overhaul (`feat/UI-scaffold`, merged to `main` via PR #4 `d1858ea`):**
+  - `d157075` — Refreshed `AppTheme` (Slate/Gold/Off-White Material 3 with bundled `NotoSans` + `NotoSansDevanagari` fallback), added shared `EmptyStateView`, `ComingSoonView`, `StatusPill`, and `showDeleteConfirmDialog` (`lib/shared/widgets/app_components.dart`), upgraded `CaptureSheet` (large circular mic, Roman/Mixed `SegmentedButton`, dynamic `Detected:` intent pill), added **Faisla** Coming Soon page, and moved the single universal **`Speak anything`** button into a docked `SafeArea(top: false)` footer right above the 5-tab `NavigationBar` so it never overlaps content or Android navigation keys.
+  - `d05fd98` — Added **Vault** Coming Soon page, pushed `ContactDetailScreen` on `rootNavigator: true`, converted overall and per-contact Khata cards to **solid green (`Lena`) / red (`Dena`)** cards with white text, and added `LedgerRepository.deleteContact` + `deleteAll` with confirmation UI.
+  - `f81c403` — Polished `JournalScreen` (date bar with `Today` pill, hero journal card with 5-dot energy meter and bullet sections for Events/Wins/Tomorrow's plan, unified `Next-Day To-Do List` bullet card with progress bar), refined `JournalInsightsTab` (`fl_chart` Slate/Gold gradient), added `SafeArea(top: false)` to `JournalEntrySheet`, and added `deleteAllJournals` + Timeline delete buttons.
+  - `0529285` — Redesigned `RemindersScreen` as one unified **`All Tasks & Alarms`** bullet-point list card with active/done progress bar, `Alarm` / `Notification` / `Repeat` / `Overdue` pills, and `ReminderService.deleteAll()` cancelling all scheduled OS alarms and notifications.
+  - `5e6f4be` — Added `test/ui_scaffold_test.dart` covering solid green/red Khata cards, unified bullet-point list, Vault/Faisla Coming Soon pages, `MicFab`, and atomic `deleteContact`/`deleteAll` across Khata, Reminders, and Journals; added `journalEntriesProvider` override in `test/daily_journal_test.dart`.
+  - **Verification:** `flutter analyze --no-fatal-infos` (0 errors, 0 warnings; 23 pre-existing Material deprecation infos) and `flutter test` (**47/47 passed**).
+- **Researched Document Vault OCR models (no code changes):** Recommended dedicated OCR + existing `Qwen3-1.7B` over heavy/hallucinating VLMs (`PaddleOCR-VL` ~1.2–1.5 GB, `Gemma 4 E2B` ~3.2–3.4 GB GGUF). **`PP-OCRv5` Devanagari Mobile ONNX** (~4.6 MB det + ~7.6 MB rec = **~12.2 MB**) via `flutter_onnxruntime` is the best cross-platform Hindi/Marathi/Nepali option; existing ML Kit v2 is fastest to ship on Android first.
+- **Benchmarked 5 local GGUF reasoning models (no code changes):** Ran 13 JSON tasks (Ledger, Reminder, Journal, Decision) + 1 Hinglish reasoning prompt under `llamadart 0.38.0` (`CPU`, 4 threads, `ctx=1024`, `temp=0`).
+  - **2 GB RAM tier:** Kept **`Qwen3-0.6B`** (`378 MB`, `+690 MB` RSS, `27/34 = 79.4%`, `1.00s` avg) over `Qwen3.5-0.8B` (`508 MB`, `+743 MB`, `25/34 = 73.5%`, `2.76s` avg, broken Hinglish).
+  - **4–6 GB RAM tier:** Kept **`Qwen3-1.7B`** (`1056 MB`, `+1850 MB` RSS, `31/34 = 91.2%`, `2.43s` avg) over `Qwen3.5-2B` (`1222 MB`, `+1757 MB`, `32/34 = 94.1%`, `6.62s` avg, misparsed `raat 9 baje` → `23:00` and hallucinated car appreciation) and `Bharat-Tiny-LLM-v4` (produced identical JSON outputs on all 13/13 tasks to stock `Qwen3.5-2B`).
 
 ### 31 Dec 2026
 - **Removed Clock app dependency & split alarm vs. notification channels** (`fa8ea97`, `f161908`, `9669e8f`, merged to `main` via PR #3 `0a6d7db`):
