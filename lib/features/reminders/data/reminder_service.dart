@@ -78,6 +78,16 @@ class ReminderService {
     await _repository.delete(id);
   }
 
+  /// Deletes every active reminder/to-do and cancels all scheduled OS alarms
+  /// and push notifications.
+  Future<int> deleteAll() async {
+    final removed = await _repository.deleteAll();
+    for (final task in removed) {
+      await _cancel(task);
+    }
+    return removed.length;
+  }
+
   Future<void> _schedule(TasksReminder reminder, {bool isAlarm = false}) async {
     final alarmId = reminder.alarmId ?? reminderAlarmId(reminder.id);
     if (reminder.isCompleted) {
