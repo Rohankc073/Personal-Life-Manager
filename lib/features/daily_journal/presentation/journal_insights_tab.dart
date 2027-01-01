@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../shared/theme/app_theme.dart';
+import '../../../shared/widgets/app_components.dart';
 import '../data/journal_repository.dart';
 import '../domain/journal_models.dart';
 
@@ -25,7 +27,7 @@ class _JournalInsightsTabState extends ConsumerState<JournalInsightsTab> {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('Insights error: $e')),
       data: (insights) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
           Center(
             child: SegmentedButton<int>(
@@ -43,28 +45,31 @@ class _JournalInsightsTabState extends ConsumerState<JournalInsightsTab> {
             children: [
               Expanded(
                 child: _StatCard(
-                  icon: Icons.local_fire_department_outlined,
+                  icon: Icons.local_fire_department_rounded,
                   label: 'Streak',
                   value: '${insights.streakDays}d',
-                  color: Colors.deepOrange,
+                  color: const Color(0xFFD9531E),
+                  background: const Color(0xFFFEF0EA),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _StatCard(
-                  icon: Icons.emoji_events_outlined,
+                  icon: Icons.emoji_events_rounded,
                   label: 'Wins',
                   value: '${insights.totalWins}',
-                  color: Colors.green.shade700,
+                  color: AppTheme.receivable,
+                  background: AppTheme.receivableBg,
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _StatCard(
-                  icon: Icons.menu_book_outlined,
+                  icon: Icons.menu_book_rounded,
                   label: 'Days',
                   value: '${insights.totalEntries}',
-                  color: theme.colorScheme.primary,
+                  color: AppTheme.slate,
+                  background: AppTheme.goldContainer,
                 ),
               ),
             ],
@@ -76,21 +81,54 @@ class _JournalInsightsTabState extends ConsumerState<JournalInsightsTab> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Next-day plans', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                    value: insights.completionRate,
-                    minHeight: 8,
-                    borderRadius: BorderRadius.circular(99),
+                  Row(
+                    children: [
+                      Text(
+                        'Next-day plans',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${(insights.completionRate * 100).round()}%',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: AppTheme.receivable,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: insights.completionRate,
+                      minHeight: 8,
+                      backgroundColor: AppTheme.border,
+                      valueColor: const AlwaysStoppedAnimation(
+                        AppTheme.receivable,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   Wrap(
-                    spacing: 12,
-                    runSpacing: 4,
+                    spacing: 8,
+                    runSpacing: 6,
                     children: [
-                      Text('Completed: ${insights.completedPlans}'),
-                      Text('Carried over: ${insights.carriedOverPlans}'),
-                      Text('Upcoming: ${insights.upcomingPlans}'),
+                      StatusPill(
+                        label: 'Completed: ${insights.completedPlans}',
+                        color: AppTheme.receivable,
+                        backgroundColor: AppTheme.receivableBg,
+                      ),
+                      StatusPill(
+                        label: 'Carried over: ${insights.carriedOverPlans}',
+                        color: AppTheme.payable,
+                        backgroundColor: AppTheme.payableBg,
+                      ),
+                      StatusPill(
+                        label: 'Upcoming: ${insights.upcomingPlans}',
+                        color: AppTheme.slate,
+                        backgroundColor: AppTheme.goldContainer,
+                      ),
                     ],
                   ),
                 ],
@@ -113,9 +151,12 @@ class _JournalInsightsTabState extends ConsumerState<JournalInsightsTab> {
                         ),
                       ),
                       if (insights.dominantMood != null)
-                        Chip(
-                          avatar: Icon(insights.dominantMood!.icon, size: 16),
-                          label: Text(insights.dominantMood!.label),
+                        StatusPill(
+                          label: insights.dominantMood!.label,
+                          icon: insights.dominantMood!.icon,
+                          color: insights.dominantMood!.color,
+                          backgroundColor: insights.dominantMood!.color
+                              .withValues(alpha: 0.12),
                         ),
                     ],
                   ),
@@ -123,26 +164,27 @@ class _JournalInsightsTabState extends ConsumerState<JournalInsightsTab> {
                   if (insights.moodCounts.isNotEmpty) ...[
                     Wrap(
                       spacing: 6,
-                      runSpacing: 4,
+                      runSpacing: 6,
                       children: [
                         for (final e in insights.moodCounts.entries)
-                          Chip(
-                            avatar: Icon(
-                              e.key.icon,
-                              size: 15,
-                              color: e.key.color,
+                          StatusPill(
+                            label: '${e.key.label} (${e.value})',
+                            icon: e.key.icon,
+                            color: e.key.color,
+                            backgroundColor: e.key.color.withValues(
+                              alpha: 0.12,
                             ),
-                            label: Text('${e.key.label} (${e.value})'),
                           ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                   ],
                   if (insights.moodTrend.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 16),
                       child: Text(
                         'Log mood tags in your reflections to see trends here.',
+                        style: TextStyle(color: AppTheme.mutedText),
                       ),
                     )
                   else
@@ -151,12 +193,19 @@ class _JournalInsightsTabState extends ConsumerState<JournalInsightsTab> {
                           'Mood trend chart over ${insights.moodTrend.length} days'
                           '${insights.dominantMood != null ? ', dominant mood ${insights.dominantMood!.label}' : ''}',
                       child: SizedBox(
-                        height: 180,
+                        height: 185,
                         child: LineChart(
                           LineChartData(
                             minY: 1,
                             maxY: 5,
-                            gridData: const FlGridData(show: true),
+                            gridData: FlGridData(
+                              show: true,
+                              drawVerticalLine: false,
+                              getDrawingHorizontalLine: (_) => const FlLine(
+                                color: AppTheme.border,
+                                strokeWidth: 1,
+                              ),
+                            ),
                             borderData: FlBorderData(show: false),
                             titlesData: FlTitlesData(
                               rightTitles: const AxisTitles(
@@ -191,7 +240,10 @@ class _JournalInsightsTabState extends ConsumerState<JournalInsightsTab> {
                                         DateFormat('dd/MM').format(
                                           insights.moodTrend[idx].date,
                                         ),
-                                        style: const TextStyle(fontSize: 10),
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          color: AppTheme.mutedText,
+                                        ),
                                       ),
                                     );
                                   },
@@ -213,12 +265,17 @@ class _JournalInsightsTabState extends ConsumerState<JournalInsightsTab> {
                                 ],
                                 isCurved: true,
                                 barWidth: 3,
-                                color: theme.colorScheme.primary,
+                                color: AppTheme.slate,
                                 dotData: const FlDotData(show: true),
                                 belowBarData: BarAreaData(
                                   show: true,
-                                  color: theme.colorScheme.primary.withValues(
-                                    alpha: 0.12,
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      AppTheme.gold.withValues(alpha: 0.30),
+                                      AppTheme.gold.withValues(alpha: 0.02),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -243,12 +300,14 @@ class _StatCard extends StatelessWidget {
     required this.label,
     required this.value,
     required this.color,
+    required this.background,
   });
 
   final IconData icon;
   final String label;
   final String value;
   final Color color;
+  final Color background;
 
   @override
   Widget build(BuildContext context) {
@@ -257,15 +316,23 @@ class _StatCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
         child: Column(
           children: [
-            Icon(icon, color: color),
-            const SizedBox(height: 6),
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: background,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(icon, size: 20, color: color),
+            ),
+            const SizedBox(height: 8),
             Text(
               value,
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w800,
               ),
             ),
-            Text(label, style: Theme.of(context).textTheme.labelMedium),
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
           ],
         ),
       ),

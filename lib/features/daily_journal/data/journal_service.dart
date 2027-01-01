@@ -95,6 +95,15 @@ class JournalService {
     }
   }
 
+  /// Soft-deletes every journal entry and all linked next-day To-Dos, and
+  /// cancels their scheduled notifications.
+  Future<void> deleteAllJournals() async {
+    final removedTasks = await _journalRepo.deleteAllWithLinkedTasks();
+    for (final task in removedTasks) {
+      await _cancelSafe(task);
+    }
+  }
+
   Future<void> _scheduleSafe(TasksReminder task) async {
     final alarmId = task.alarmId ?? reminderAlarmId(task.id);
     final when = task.dueAt.toLocal();

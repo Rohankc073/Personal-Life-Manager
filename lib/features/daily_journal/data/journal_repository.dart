@@ -386,6 +386,46 @@ class JournalRepository {
     });
   }
 
+  /// Soft-deletes all active journals and all linked `sourceType: 'journal'`
+  /// tasks in one transaction. Returns deleted tasks for notification cleanup.
+  Future<List<TasksReminder>> deleteAllWithLinkedTasks() async {
+    final now = DateTime.now().toUtc();
+    return _db.transaction(() async {
+      final tasks = await (_db.select(_db.tasksReminders)
+            ..where(
+              (t) =>
+                  t.isDeleted.equals(false) & t.sourceType.equals('journal'),
+            ))
+          .get();
+      for (final task in tasks) {
+        await _softDeleteTask(task, now);
+      }
+      final journals = await (_db.select(_db.dailyJournals)
+            ..where((j) => j.isDeleted.equals(false)))
+          .get();
+      for (final journal in journals) {
+        await (_db.update(_db.dailyJournals)
+              ..where((j) => j.id.equals(journal.id)))
+            .write(
+              DailyJournalsCompanion(
+                isDeleted: const Value(true),
+                updatedAt: Value(now),
+                syncStatus: const Value('pending'),
+              ),
+            );
+        await _db.into(_db.syncQueue).insert(
+              SyncQueueCompanion.insert(
+                targetTable: 'daily_journals',
+                recordId: journal.id,
+                operation: 'DELETE',
+                payloadJson: jsonEncode({'id': journal.id}),
+              ),
+            );
+      }
+      return tasks;
+    });
+  }
+
   Future<DailyJournal?> getById(String id) => (_db.select(_db.dailyJournals)
         ..where((j) => j.id.equals(id) & j.isDeleted.equals(false)))
       .getSingleOrNull();
