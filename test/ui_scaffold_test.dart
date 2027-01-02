@@ -9,6 +9,7 @@ import 'package:personal_life_manager/features/daily_journal/data/journal_reposi
 import 'package:personal_life_manager/features/daily_journal/data/journal_service.dart';
 import 'package:personal_life_manager/features/daily_journal/domain/journal_extractor.dart';
 import 'package:personal_life_manager/features/daily_journal/domain/journal_models.dart';
+import 'package:personal_life_manager/features/decision_engine/data/decision_repository.dart';
 import 'package:personal_life_manager/features/decision_engine/presentation/decision_screen.dart';
 import 'package:personal_life_manager/features/document_vault/presentation/vault_screen.dart';
 import 'package:personal_life_manager/features/ledger_khata/data/ledger_repository.dart';
@@ -157,7 +158,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('VaultScreen and DecisionScreen render polished coming soon pages', (
+  testWidgets('VaultScreen shows coming soon and DecisionScreen shows Faisla', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -169,11 +170,16 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(
-      MaterialApp(theme: AppTheme.light, home: const DecisionScreen()),
+      ProviderScope(
+        overrides: [
+          decisionsProvider.overrideWith((ref) => Stream.value(const [])),
+        ],
+        child: MaterialApp(theme: AppTheme.light, home: const DecisionScreen()),
+      ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('COMING SOON'), findsOneWidget);
-    expect(find.text('Decision Engine (Faisla)'), findsOneWidget);
+    expect(find.text('New Faisla'), findsOneWidget);
+    expect(find.text('No decisions yet'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

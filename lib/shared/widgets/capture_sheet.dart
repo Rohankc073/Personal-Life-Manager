@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/ai/intent_router.dart';
 import '../../core/voice/stt_preferences.dart';
 import '../../features/daily_journal/domain/journal_models.dart';
+import '../../features/decision_engine/data/decision_service.dart';
+import '../../features/decision_engine/domain/decision_models.dart';
+import '../../features/decision_engine/presentation/decision_flow_screen.dart';
 import '../theme/app_theme.dart';
 import 'app_components.dart';
 import 'capture_controller.dart';
@@ -99,6 +102,29 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
       due = due.add(const Duration(days: 1));
     }
     ref.read(captureControllerProvider.notifier).updateReminderDueAt(due);
+  }
+
+  void _openInFaisla(CaptureState state) {
+    final text = state.inputText.trim();
+    if (text.isEmpty) return;
+    final parsed = ref.read(decisionParserProvider).parseOffline(text);
+    final weights = DecisionDraft.defaultWeights();
+    for (final criterion in parsed.criteria) {
+      weights.putIfAbsent(criterion, () => 5.0);
+    }
+    final draft = DecisionDraft(
+      title: parsed.title,
+      dilemmaText: text,
+      options: parsed.options,
+      weights: weights,
+    );
+    final navigator = Navigator.of(context, rootNavigator: true);
+    Navigator.of(context).pop();
+    navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => DecisionFlowScreen(initialDraft: draft),
+      ),
+    );
   }
 
   static String _formatDue(DateTime? due) {
@@ -613,8 +639,8 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Text(
-                    'Faisla (Decision Engine) is coming soon. Your text is '
-                    'ready to use once it launches.',
+                    'Opens the guided Faisla flow with clarifying questions, '
+                    'weighted scorecard, 10-10-10 horizon, and blind-spot radar.',
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
@@ -642,7 +668,13 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
 
             const SizedBox(height: 14),
             FilledButton(
-              onPressed: state.canSave ? _save : null,
+              onPressed: state.intent == IntentType.decision
+                  ? (state.inputText.trim().isNotEmpty &&
+                            !state.isBusy &&
+                            !state.isRecording
+                        ? () => _openInFaisla(state)
+                        : null)
+                  : (state.canSave ? _save : null),
               child: state.isSaving
                   ? const Row(
                       mainAxisSize: MainAxisSize.min,
@@ -662,6 +694,7 @@ class _CaptureSheetState extends ConsumerState<CaptureSheet> {
                   : Text(switch (state.intent) {
                       IntentType.journal => 'Save to journal',
                       IntentType.reminder => 'Set alarm & save',
+                      IntentType.decision => 'Open in Faisla',
                       _ => 'Save to khata',
                     }),
             ),

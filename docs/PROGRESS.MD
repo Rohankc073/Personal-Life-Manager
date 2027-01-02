@@ -1,6 +1,6 @@
 # Personal Life Manager: progress
 
-Last updated: 1 Jan 2027
+Last updated: 2 Jan 2027
 
 ## How to keep this file
 
@@ -26,14 +26,14 @@ Percentages count items, not effort. The unstarted items are often the harder on
 | Daily journal | 0 | 5 | 0 | 5 | 0% |
 | Voice and intent | 2 | 3 | 0 | 5 | 40% |
 | Ledger, reminders, vault | 2 | 7 | 2 | 11 | 18% |
-| Decisions | 1 | 0 | 4 | 5 | 20% |
+| Decisions | 1 | 4 | 0 | 5 | 20% |
 | Sync and backend | 0 | 1 | 4 | 5 | 0% |
 | Release checks | 0 | 0 | 4 | 4 | 0% |
-| **MVP total** | **7** | **22** | **15** | **44** | **16%** |
+| **MVP total** | **7** | **26** | **11** | **44** | **16%** |
 
-**Current state:** Khata, local parsing, contact grouping with manual edits, the offline Qwen fallback, the Daily Journal module, and the Material 3 UI overhaul are written and merged on `main` (`d1858ea`). The app uses one docked **`Speak anything`** button above the 5-tab `NavigationBar` (`SafeArea(top: false)` so nothing overlaps content or Android navigation keys), with dynamic intent detection inside `CaptureSheet` (`Journal`, `Khata`, `Reminder`, `Faisla`). Khata displays overall and per-contact **solid green (`Lena`) / red (`Dena`) cards**, Reminders and Journal Next-Day use **unified bullet-point lists**, Vault & Faisla have polished **Coming Soon** pages, and every active screen includes **delete-all and per-item delete** actions. Voice-first capture tries **AksharSTT v4** first (`29.5 MB .cact`), then Whisper.cpp tiny/base fallback, with Roman/Mixed output toggle and encrypted local audio queue. All offline word lists live in `assets/nlp/hi_en.json` (`docs/NLP_LANGUAGE_PACKS.md`). Reminders auto-set **app-owned `alarms_v2` ringing alarms** (external Clock app removed), while journal to-dos schedule **normal push notifications only** (`journal_todos_v1`).
+**Current state:** Khata, local parsing, contact grouping with manual edits, the offline Qwen fallback, the Daily Journal module, and the Material 3 UI overhaul are written and merged on `main` (`d1858ea`), and **Module C: Faisla (Decision Engine)** is built on `feat/faisla`. The app uses one docked **`Speak anything`** button above the 5-tab `NavigationBar` (`SafeArea(top: false)` so nothing overlaps content or Android navigation keys), with dynamic intent detection inside `CaptureSheet` (`Journal`, `Khata`, `Reminder`, `Faisla`). Khata displays overall and per-contact **solid green (`Lena`) / red (`Dena`) cards**, Reminders and Journal Next-Day use **unified bullet-point lists**, **Vault** has a polished **Coming Soon** page, **Faisla** runs a 4-step offline wizard (`Intake` → `Scorecard` → `Horizon` → `Radar`) with calm option explanations and budget/cost `Money` auto-scoring, and every active screen includes **delete-all and per-item delete** actions. Voice-first capture tries **AksharSTT v4** first (`29.5 MB .cact`), then Whisper.cpp tiny/base fallback, with Roman/Mixed output toggle and encrypted local audio queue. All offline word lists live in `assets/nlp/hi_en.json` (`docs/NLP_LANGUAGE_PACKS.md`). Reminders auto-set **app-owned `alarms_v2` ringing alarms** (external Clock app removed), while journal to-dos and decision check-ins schedule **normal push notifications only**.
 
-**Next milestone:** verify STT engine transparency (`AksharSTT v4` vs `Whisper` fallback badge in `CaptureSheet`) and updated UI on SM-M146B, then build the remaining offline MVP modules (**Document Vault** with `PP-OCRv5` Devanagari Mobile ONNX / ML Kit, **Decision Engine** using deterministic scorecard math, and **App Lock**). After that, test `./tool/install.sh --ios --team TEAM_ID` on a Mac.
+**Next milestone:** verify STT engine transparency (`AksharSTT v4` vs `Whisper` fallback badge in `CaptureSheet`), updated UI, and **Faisla** on SM-M146B, then build the remaining offline MVP modules (**Document Vault** with `PP-OCRv5` Devanagari Mobile ONNX / ML Kit, and **App Lock**). After that, test `./tool/install.sh --ios --team TEAM_ID` on a Mac.
 
 ## MVP (Phase 1, months 1 to 3)
 
@@ -87,10 +87,10 @@ Percentages count items, not effort. The unstarted items are often the harder on
 | | Item | Note |
 |---|---|---|
 | ✅ | Weighted score math | Logic tests in plain Dart |
-| ⬜ | Scorecard screen with sliders | |
-| ⬜ | Guided clarifying questions | |
-| ⬜ | 10-10-10 and 1/5-year view | |
-| ⬜ | Blind-spot and risk flags | |
+| 🟡 | Scorecard screen with sliders | Interactive 0–10 weight & option sliders, custom criteria/options add/remove, optional Budget (₹) & per-option Cost (₹) `Auto-score Money` formula, and calm `Stronger fit` / `Balanced fit` / `Close fit` / `Higher trade-off` explanations in `DecisionFlowScreen` (`feat/faisla`); tests pass, phone check pending |
+| 🟡 | Guided clarifying questions | Domain-aware offline `OfflineRuleDecisionAdvisor` (6 domains) generates 5 Hinglish clarifying questions with English subtitles + multi-script `DecisionParser` (comma 3+ options, criteria canonicalization) & Qwen seam; 18-case matrix & tests pass, phone check pending |
+| 🟡 | 10-10-10 and 1/5-year view | `HorizonSection` captures `Aaj`, `1 Saal Baad`, `5 Saal Baad`, and `10-10-10 Rule` notes persisted with zero DB migration; tests pass, phone check pending |
+| 🟡 | Blind-spot and risk flags | Live radar flags 10 biases/risks (sunk-cost, FOMO, urgency, debt stretch, status-quo, 50%+ tunnel vision, `over_budget`, `thin_buffer`, missing 5yr note, no mitigation) across Devanagari/Romanized/English + worst-case plan & push-only review reminder; tests pass, phone check pending |
 
 ### Sync and backend
 | | Item | Note |
@@ -120,6 +120,17 @@ All ⬜: Marathi, Gujarati, Tamil, Telugu; family shared space; SMS parsing; nat
 - Confirm answer speed and memory use of Qwen3 1.7B on the 6 GB Android phone. Download size is confirmed (~1.1 GB) and the model pushes over USB.
 
 ## Log
+
+### 2 Jan 2027
+- Built **Module C: Structured Decision-Making Companion (Faisla)** (`lib/features/decision_engine/`) on branch `feat/faisla` with **zero DB schema changes**:
+  - **Domain (`decision_models.dart`, `decision_parser.dart`, `decision_advisor.dart`):** Default criteria (`Money`, `Peace of Mind`, `Family Stability`, `Career Growth`, `Time`) + custom add/remove, `DecisionMetadata` persisted inside `decisions.blind_spots_json` (including `budget_available` & `option_costs`, backwards-compatible with legacy lists), optional **`suggestedMoneyScore`** formula (`₹` budget & per-option cost auto-scoring), calm non-judgmental **`evaluateOptions()`** (`Stronger fit` / `Balanced fit` / `Close fit` / `Higher trade-off` with strengths, trade-offs, and INR budget buffer notes — no winner/loser framing), offline Hindi/Hinglish/English dilemma parser + `QwenDecisionLlmParser` seam, 5 domain-specific Hinglish clarifying questions (with English subtitles), and **10-rule Blind-Spot & Risk Radar** (sunk-cost, FOMO, urgency, debt stretch, status-quo, 50%+ tunnel vision, `over_budget`, `thin_buffer`, missing 5-year check, no worst-case plan) with Devanagari pattern support.
+  - **Data & Service (`decision_repository.dart`, `decision_service.dart`):** Atomic Drift CRUD, `sync_queue` `UPSERT`/`DELETE` records, `deleteDecision` & `deleteAllDecisions`, and optional follow-up check-in **push notifications only (`isAlarm: false`)**.
+  - **UI (`decision_screen.dart`, `decision_flow_screen.dart`, `widgets/`):** Replaced Coming Soon with saved decisions list (`All`/`Open`/`Decided` filter chips, `+ New Faisla`, `Stronger fit:`/`Selected:` & high-risk badges, delete-all & per-item delete), 4-step guided wizard (`Intake` → `Scorecard` → `Horizon` → `Radar`) with quick **`Add "Wait & review"`** / **`Add "Hybrid / small test"`** chips, **`Auto-score Money`** button, and **`Open in Faisla`** handoff from `CaptureSheet`.
+  - **Multi-script evaluation & fixes (18 cases: 6 categories × Devanagari / Romanized / English):**
+    - Fixed comma-separated 3+ option parsing (`A, B, or/ya/या C`), Devanagari tail-noise stripping (`चाहिए`), scoped trailing `for ...` trimming (`"Pay for a gym trainer"` preserved), AI criteria canonicalization (keeping custom 1–2 word criteria like `Health`/`Freedom` distinct), Devanagari bias regexes, and `घर`/`ghar`/`home`/`paisa`/`abhi` false-positives.
+    - Added **57 Devanagari loanword/everyday mappings** to `assets/nlp/hi_en.json` (`romanizerLexicon`) and a 3-option example to `IntentPrompts.decision` (`5a0d1df`).
+    - **Before → After:** Offline options `11/18 → 18/18`, domain `14/18 → 17/18`, biases `12/17 → 17/17`; live `Qwen3-1.7B` Devanagari parsing **`6/6`** clean (fixed `"debt"` hallucination for FD and dropped 3rd car option, zero duplicate criteria).
+  - **Verification:** `flutter analyze --no-fatal-infos` (0 errors, 0 warnings; 28 pre-existing Material deprecation infos) and `flutter test` (**59/59 passed**). Phone test on SM-M146B pending.
 
 ### 1 Jan 2027
 - **Complete Material 3 UI overhaul (`feat/UI-scaffold`, merged to `main` via PR #4 `d1858ea`):**
