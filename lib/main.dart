@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'core/ai/bundled_model_extractor.dart';
 import 'core/nlp/language_pack.dart';
 import 'core/notifications/notification_service.dart';
 import 'core/router/app_router.dart';
@@ -25,6 +27,10 @@ Future<void> main() async {
       overrides: [notificationServiceProvider.overrideWithValue(notifications)],
       child: const PlmApp(),
     ),
+  );
+  // Warm up flavor-bundled models in the background without blocking startup.
+  unawaited(
+    BundledModelExtractor.ensureExtracted().catchError((_) => const <String>[]),
   );
 }
 

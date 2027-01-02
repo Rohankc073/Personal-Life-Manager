@@ -1,5 +1,7 @@
+import java.io.FileInputStream
 import java.net.URI
 import java.security.MessageDigest
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -42,10 +44,24 @@ val fetchCactusAndroid by tasks.registering {
     }
 }
 
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+val hasReleaseSigning = keystorePropertiesFile.exists().also { exists ->
+    if (exists) {
+        FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+    }
+}
+
 android {
     namespace = "com.anmolkhatiwada.personal_life_manager"
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
+
+    androidResources {
+        // Quantized GGUF/BIN/CACT models do not compress further; keeping them
+        // uncompressed speeds up packaging and enables instant AssetFd length checks.
+        noCompress += listOf("gguf", "bin", "cact")
+    }
 
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
@@ -80,14 +96,42 @@ android {
         }
     }
 
+    flavorDimensions += "modelTier"
+    productFlavors {
+        create("none") {
+            dimension = "modelTier"
+        }
+        create("lite") {
+            dimension = "modelTier"
+        }
+        create("fast") {
+            dimension = "modelTier"
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro")
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Uses android/key.properties when present (CI / production releases).
+            // Falls back to debug keys so local `flutter run --release` still works.
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

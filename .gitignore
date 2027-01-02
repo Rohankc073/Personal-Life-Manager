@@ -57,6 +57,14 @@ app.*.map.json
 .widget_preview/
 devtools_options.yaml
 
+# Local Android signing keys (never commit)
+/android/key.properties
+*.jks
+*.keystore
+
+# Staged offline AI/STT models bundled into flavor APKs
+/android/app/src/*/assets/bundled_models/
+
 # Local agent skills / customizations
 /.agents/
 
