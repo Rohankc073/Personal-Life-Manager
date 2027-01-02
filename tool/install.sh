@@ -636,6 +636,10 @@ ensure_cactus_lib() {
 pick_apk() {
   local best="" candidate
   for candidate in \
+    "build/app/outputs/flutter-apk/app-none-${mode}.apk" \
+    "android/app/build/outputs/flutter-apk/app-none-${mode}.apk" \
+    "build/app/outputs/apk/none/${mode}/app-none-${mode}.apk" \
+    "android/app/build/outputs/apk/none/${mode}/app-none-${mode}.apk" \
     "build/app/outputs/flutter-apk/app-${mode}.apk" \
     "android/app/build/outputs/flutter-apk/app-${mode}.apk" \
     "build/app/outputs/apk/${mode}/app-${mode}.apk" \
@@ -690,9 +694,9 @@ else
     elif [ "$skip_build" -eq 0 ]; then
       echo "Building $mode APK for arm64..."
       if [ "$mode" = "release" ]; then
-        flutter build apk --release --target-platform android-arm64
+        flutter build apk --release --flavor none --target-platform android-arm64
       else
-        flutter build apk --debug --target-platform android-arm64
+        flutter build apk --debug --flavor none --target-platform android-arm64
       fi
       apk="$(pick_apk)"
     else

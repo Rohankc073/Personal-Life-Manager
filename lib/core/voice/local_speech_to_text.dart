@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../ai/bundled_model_extractor.dart';
 import '../ai/model_compatibility.dart';
 import 'akshar_stt.dart';
 import 'devanagari_romanizer.dart';
@@ -90,6 +91,11 @@ Future<ResolvedSttModels> resolveSttModels({
     }
     list.add(await getApplicationSupportDirectory());
     searchRoots = list;
+    try {
+      await BundledModelExtractor.ensureExtracted();
+    } catch (_) {
+      // Continue checking any models already installed via USB or earlier run.
+    }
   }
 
   final akshar = <ResolvedAksharModel>[];

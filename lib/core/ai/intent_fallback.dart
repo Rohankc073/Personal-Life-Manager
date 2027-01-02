@@ -11,6 +11,7 @@ import '../../features/daily_journal/domain/journal_models.dart';
 import '../../features/reminders/domain/reminder_parser.dart';
 import '../voice/devanagari_romanizer.dart';
 import '../voice/lazy_model.dart';
+import 'bundled_model_extractor.dart';
 import 'intent_prompts.dart';
 import 'intent_router.dart';
 import 'model_compatibility.dart';
@@ -155,6 +156,11 @@ class QwenIntentFallback implements IntentFallback {
     }
     final support = await getApplicationSupportDirectory();
     final roots = <Directory>[?external, support];
+    try {
+      await BundledModelExtractor.ensureExtracted();
+    } catch (_) {
+      // Fall through so existing files or a clear missing-model error surface.
+    }
 
     for (final model in models) {
       for (final root in roots) {

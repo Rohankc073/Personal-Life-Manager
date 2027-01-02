@@ -1,0 +1,147 @@
+name: Android Release APKs
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Version label for artifact naming (e.g. v0.1.0-test)'
+        required: false
+        default: 'dev'
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+
+  build-android:
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [none, lite, fast]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Restore Android release signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > android/release.jks
+            cat > android/key.properties <<EOF
+          storeFile=release.jks
+          storePassword=$KEYSTORE_PASS
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASS
+          EOF
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            echo "Error: ANDROID_KEYSTORE_* secrets are required for tagged releases." >&2
+            exit 1
+          else
+            echo "Warning: signing secrets missing; building debug-signed manual dispatch APK."
+          fi
+
+      - name: Cache offline models for ${{ matrix.flavor }}
+        if: matrix.flavor != 'none'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/personal_life_manager/models
+          key: plm-models-${{ matrix.flavor }}-v1
+
+      - name: Stage bundled models (${{ matrix.flavor }})
+        run: |
+          chmod +x tool/stage_flavor_models.sh
+          ./tool/stage_flavor_models.sh ${{ matrix.flavor }}
+
+      - run: flutter pub get
+
+      - name: Build ${{ matrix.flavor }} release APK (arm64)
+        run: flutter build apk --release --flavor ${{ matrix.flavor }} --target-platform android-arm64
+
+      - name: Rename APK and write SHA-256
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.release_tag }}"
+          fi
+          mkdir -p dist
+          OUT="dist/plm-${TAG}-${{ matrix.flavor }}-arm64.apk"
+          cp "build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk" "$OUT"
+          (cd dist && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256")
+          ls -lh dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.flavor }}
+          path: dist/*
+          retention-days: 7
+
+      - name: Remove decoded keystore
+        if: always()
+        run: rm -f android/release.jks android/key.properties
+
+  publish-release:
+    needs: build-android
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: apk-*
+          path: dist
+          merge-multiple: true
+
+      - name: Combine checksums
+        run: |
+          cd dist
+          cat *.sha256 > SHA256SUMS.txt
+          rm -f *.sha256
+          ls -lh
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            ## Which APK should I download?
+
+            Requires **Android 7.0+ (arm64-v8a)**. All three APKs share the same `applicationId` so you can switch tiers or upgrade in place without losing local encrypted data.
+
+            | File | Best for | Bundled models |
+            | --- | --- | --- |
+            | `plm-${{ github.ref_name }}-none-arm64.apk` | Minimal size / USB model install (`tool/install.sh`) | None (offline rules only) |
+            | `plm-${{ github.ref_name }}-lite-arm64.apk` | **2–4 GB RAM** phones | `Qwen3-0.6B` + `AksharSTT v4` + `Whisper tiny` (~458 MB) |
+            | `plm-${{ github.ref_name }}-fast-arm64.apk` | **6 GB+ RAM** phones | `Qwen3-1.7B` + `AksharSTT v4` + `Whisper base` (~1.19 GB) |
+
+            > **8 GB+ RAM (`Qwen3-4B`, ~2.5 GB):** Exceeds GitHub Releases' 2 GiB per-file limit — push with `./tool/install.sh --model 4b`.
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
