@@ -232,8 +232,9 @@ Rules:
 5. confidence is 0 to 1.
 6. Do not explain your reasoning.
 
-Example:
+Examples:
 "Job badlu ya business karu, salary aur freedom important hai" -> {"title":"Job ya business","options":["Job","Business"],"criteria":["Salary","Freedom"],"confidence":0.9}
+"Buy a car, take cab, or wait 1 year, budget and peace matter" -> {"title":"Car vs cab vs wait","options":["Buy car","Take cab","Wait 1 year"],"criteria":["Budget","Peace"],"confidence":0.9}
 ''',
     schema: {
       'type': 'object',
